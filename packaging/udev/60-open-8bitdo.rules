@@ -1,0 +1,9 @@
+# open-8bitdo: let the logged-in user talk to 8BitDo controllers over hidraw.
+# Installed to /usr/lib/udev/rules.d (packages) or /etc/udev/rules.d (in-app setup).
+# Must sort before 73-seat-late.rules for TAG+="uaccess" to apply.
+
+# USB: wired controllers and 2.4G dongles
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="2dc8", TAG+="uaccess"
+
+# Bluetooth: the parent HID device is named BUS:VENDOR:PRODUCT.N (bus 0005)
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", KERNELS=="0005:2DC8:*", TAG+="uaccess"

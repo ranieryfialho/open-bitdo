@@ -1,0 +1,36 @@
+// Line icons (own drawings, 24 x 24 units).
+export component Icon inherits Rectangle {
+    // 1 mapping, 2 macros, 3 sticks, 4 triggers, 5 vibration, 6 lights,
+    // 7 motion, 8 devices, 9 file, 10 close, 11 save
+    in property <int> kind;
+    in property <color> ink;
+    width: 22px;
+    height: 22px;
+    property <float> s: self.width / 24px;
+    if kind == 1: Rectangle {
+        Rectangle { x: 9px * s; y: 1px * s; width: 6px * s; height: 6px * s; border-radius: 3px * s; background: ink; }
+        Rectangle { x: 1px * s; y: 9px * s; width: 6px * s; height: 6px * s; border-radius: 3px * s; background: ink; }
+        Rectangle { x: 17px * s; y: 9px * s; width: 6px * s; height: 6px * s; border-radius: 3px * s; background: ink; }
+        Rectangle { x: 9px * s; y: 17px * s; width: 6px * s; height: 6px * s; border-radius: 3px * s; background: ink; }
+    }
+    if kind == 2: Path { width: parent.width; height: parent.height; viewbox-width: 24; viewbox-height: 24; stroke: ink; stroke-width: 1.8px;
+        commands: "M 5 19 L 5 5 L 19 19 L 19 5 M 3 5 A 2 2 0 1 0 7 5 A 2 2 0 1 0 3 5 M 17 19 A 2 2 0 1 0 21 19 A 2 2 0 1 0 17 19"; }
+    if kind == 3: Path { width: parent.width; height: parent.height; viewbox-width: 24; viewbox-height: 24; stroke: ink; stroke-width: 1.8px;
+        commands: "M 7 8 A 5 5 0 1 0 17 8 A 5 5 0 1 0 7 8 M 12 13 L 12 18 M 5 21 L 19 21 L 17 18 L 7 18 Z"; }
+    if kind == 4: Path { width: parent.width; height: parent.height; viewbox-width: 24; viewbox-height: 24; stroke: ink; stroke-width: 1.8px;
+        commands: "M 9 3 C 16 2 21 10 19 21 C 12 21 8 17 7 10 C 7 7 7 5 9 3 Z"; }
+    if kind == 5: Path { width: parent.width; height: parent.height; viewbox-width: 24; viewbox-height: 24; stroke: ink; stroke-width: 1.8px;
+        commands: "M 8 4 L 16 4 L 16 20 L 8 20 Z M 3 7 L 5 10 L 3 14 L 5 17 M 21 7 L 19 10 L 21 14 L 19 17"; }
+    if kind == 6: Path { width: parent.width; height: parent.height; viewbox-width: 24; viewbox-height: 24; stroke: ink; stroke-width: 1.8px;
+        commands: "M 8 12 A 4 4 0 1 0 16 12 A 4 4 0 1 0 8 12 M 12 2 L 12 4 M 12 20 L 12 22 M 2 12 L 4 12 M 20 12 L 22 12 M 5 5 L 6.5 6.5 M 17.5 17.5 L 19 19 M 19 5 L 17.5 6.5 M 6.5 17.5 L 5 19"; }
+    if kind == 7: Path { width: parent.width; height: parent.height; viewbox-width: 24; viewbox-height: 24; stroke: ink; stroke-width: 1.8px;
+        commands: "M 3 12 C 3 8 21 8 21 12 C 21 16 3 16 3 12 Z M 12 2 L 12 22 M 9 5 L 12 2 L 15 5 M 9 19 L 12 22 L 15 19"; }
+    if kind == 8: Path { width: parent.width; height: parent.height; viewbox-width: 24; viewbox-height: 24; stroke: ink; stroke-width: 1.8px;
+        commands: "M 6 7 L 18 7 C 21 7 23 13 22 17 C 21 20 18 19 16 16 L 8 16 C 6 19 3 20 2 17 C 1 13 3 7 6 7 Z M 7 10 L 7 13 M 5.5 11.5 L 8.5 11.5 M 16 11 L 16.1 11 M 18 13 L 18.1 13"; }
+    if kind == 9: Path { width: parent.width; height: parent.height; viewbox-width: 24; viewbox-height: 24; stroke: ink; stroke-width: 1.8px;
+        commands: "M 3 6 L 3 19 L 21 19 L 21 8 L 11 8 L 9 5 L 3 5 Z"; }
+    if kind == 10: Path { width: parent.width; height: parent.height; viewbox-width: 24; viewbox-height: 24; stroke: ink; stroke-width: 2px;
+        commands: "M 6 6 L 18 18 M 18 6 L 6 18"; }
+    if kind == 11: Path { width: parent.width; height: parent.height; viewbox-width: 24; viewbox-height: 24; stroke: ink; stroke-width: 1.8px;
+        commands: "M 4 4 L 17 4 L 20 7 L 20 20 L 4 20 Z M 8 4 L 8 9 L 15 9 L 15 4 M 8 20 L 8 14 L 16 14 L 16 20"; }
+}

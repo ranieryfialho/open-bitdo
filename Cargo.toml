@@ -1,0 +1,31 @@
+[workspace]
+resolver = "3"
+members = ["crates/core", "crates/protocol", "crates/hid", "crates/service", "crates/cli", "app"]
+default-members = ["crates/cli", "app"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/OWNER/open-8bitdo"
+authors = ["open-8bitdo contributors"]
+
+[workspace.dependencies]
+o8-core = { path = "crates/core" }
+o8-protocol = { path = "crates/protocol" }
+o8-hid = { path = "crates/hid" }
+o8-service = { path = "crates/service" }
+thiserror = "2"
+anyhow = "1"
+clap = { version = "4.6", features = ["derive"] }
+# Pure-Rust hidraw backend: no libudev/libusb needed at build or run time.
+hidapi = { version = "2.6", default-features = false, features = ["linux-native-basic-udev"] }
+slint = { version = "1.19", features = ["renderer-software"] }
+slint-build = "1.19"
+rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "async-std"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+opt-level = 3

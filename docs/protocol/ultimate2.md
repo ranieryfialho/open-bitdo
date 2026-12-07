@@ -1,0 +1,301 @@
+# 8BitDo Ultimate 2: HID protocol notes
+
+Status: static analysis done for **battery** (the official software never reads
+the Ultimate 2 battery) and for the **configuration image** (profiles: layout,
+transport, read/write/save sequences). Hardware checks pending. Until a capture
+confirms them, vendor commands are only reachable through read-only `o8 probe`
+diagnostics; nothing writes to the controller.
+
+Every fact below is labelled:
+- **Observed**: seen on real hardware or in a capture (with the file name).
+- **Derived**: read from static analysis of the official software.
+- **Unknown**: still open.
+
+## Device identity
+
+| Mode | VID:PID | Interfaces / usage pages | Source |
+|---|---|---|---|
+| Wired (USB cable) | 2dc8:???? | ? | Unknown |
+| 2.4G dongle | 2dc8:???? | ? | Unknown |
+| Bluetooth | 2dc8:???? | ? | Unknown |
+
+The official app's `AdvanceSuper.Hid.VIDPID` table (Derived) names
+**`PID_Ultimate2 = 0x6012`** and **`PID_Ultimate2RR = 0x6013`**. In that table
+"RR" suffixes mark receivers, so 0x6013 is probably the 2.4G dongle. Related
+entries: `PID_UltimateBT2 = 0x600f` (likely the Ultimate 2 *Bluetooth*
+controller, handled by a different class), `PID_UltimateBT2C = 0x301a`,
+`PID_Ultimate2_4 = 0x3012` (older Ultimate 2.4G). The app probably sees these
+PIDs only in a configuration mode, and in XInput mode the controller may
+enumerate under another vendor ID. `Model::identify` uses 0x6012/0x6013 with
+`confirmed = false`.
+
+To fill this table, connect the controller in each mode and run:
+
+```sh
+lsusb | grep -i 2dc8
+o8 list --interfaces
+for d in /sys/class/hidraw/hidraw*; do
+  echo "$d: $(cat $d/device/uevent | grep HID_NAME)"
+  xxd "$d/device/report_descriptor"
+done
+```
+
+## Leads from the official software (Derived, unverified)
+
+`8BitDoAdvance.dll` (native, Ultimate Software V2 v1.38) exports, among others:
+`_GetBattery@4`, `FindHid`, `_getPID@4`, `_getCurrentPID@0`,
+`_getUltimate2CurrentSlot@0`, `_getUltimate2Connect@0`, `_ANSI_CRC_16_Ultimate2@1592`.
+This suggests the Ultimate 2 has its own command set with a CRC-16 checksum,
+plus queries for the active profile slot and the connection mode.
+
+`DriverLibrary.xml` documents `GetBattery(out chargeStatus, out batPer)`,
+`GetFWVer()` and `GetDongleFWVer()`, but it seems to belong to the mouse
+library; the layout may differ.
+
+## Battery
+
+### Request framing (Derived from `_GetBattery@4`, unverified on hardware)
+
+Static analysis of `8BitDoAdvance.dll` (unprotected MSVC debug build;
+`_GetBattery@4` at RVA 0x3cc26a, a jump thunk to 0x104139d0):
+
+1. Builds a 64-byte buffer, zeroed, with `buf[0] = 0x06`.
+2. The write helper (thunk 0x103c6662, body 0x10449530) prepends report ID
+   **0x52** and calls `WriteFile(handle, report, 0x21)`. The output report is
+   therefore 33 bytes: `52 06 00 00 … 00`.
+3. Loop, up to **30** attempts:
+   - `Sleep(5)`;
+   - the read helper (thunk 0x103ba867, body 0x10447be0) does an overlapped
+     `ReadFile` and waits **100 ms** (`WaitForSingleObject`, `CancelIo` on
+     timeout), then copies the reply **without its first byte** (the input
+     report ID, which is not checked);
+   - if the read succeeded and payload byte 0 is `0x06`, the first **16**
+     payload bytes go back to the caller and the function returns 1;
+   - if the read timed out, the request is sent again.
+4. Returns 0 after 30 attempts.
+
+Write and read use two separate handles (globals 0x10c63a10 and 0x10c63a14),
+both opened by `FindHid`. Which HID interface they point to is Unknown.
+
+Implemented as `o8_protocol::ultimate2::Ultimate2::query` and exposed as
+`o8 probe battery` (read-only).
+
+### Who uses it (Derived with REA, managed analysis of v1.38)
+
+REA extracted the .NET single-file bundle (`extract-artifact`) and inspected
+`8BitDo Ultimate Software V2.dll` (`inspect-managed-native-boundaries`,
+`inspect-managed-members`):
+
+- The only P/Invoke for `GetBattery` is in
+  `AdvanceSuper.ImageTools.SelectPlatformImage` (token 0x0600117c). Its only
+  wrapper, `getBattery(List<ushort> pids, int i)` (0x0600117d), calls it when
+  `pids[i]` is **0x5200 or 0x5209**, and returns the raw 64-byte buffer.
+- **Nothing in the assembly calls `getBattery`**: no call edge among 125,843.
+  The `0x06` battery command is dead code in v1.38.
+- The battery UI that does work (`View_Pair.Pair68JPView.setBattery`) belongs to an
+  8-slot pairing receiver. It reads percent values from a status report
+  (`RefreshSuper`, bytes 15/21/27/33… for the slots) and draws 15 segments
+  (`percent * 15 / 100`). That is not the Ultimate 2.
+- The Ultimate 2 classes (`Advances.Ultimate2_4Advance2`, `AdvancesUI.Ultimate2_4Advance2UI`)
+  call no battery function at all (table below).
+
+**Conclusion:** the official app does not show the Ultimate 2 battery, so there
+is no vendor battery command to copy. Remaining routes, to test on hardware:
+
+1. **Kernel**: in Switch mode over Bluetooth, `hid-nintendo` reports battery
+   under `/sys/class/power_supply`. open-8bitdo already reads that (`o8 battery`).
+   In XInput mode, `xpad` may do the same for some dongles. Unverified for the Ultimate 2.
+2. **Input reports**: the level may be inside the normal gamepad report
+   (Switch Pro reports carry a battery nibble). Needs a capture.
+3. **`0x06` command**: may still answer on Ultimate 2 firmware; `o8 probe battery` checks it.
+
+## Configuration image (Derived, unverified on hardware)
+
+Implemented in `crates/protocol/src/ultimate2/image.rs`.
+
+The managed class `Advances.Ultimate2_4Advance2` passes the struct
+`custom_config_record_t_u2` by value to `_readUltimate2@4` / `_writeUltimate2@1592`.
+Its field sizes come from the assembly's `FieldMarshal` rows (`ByValArray`
+sizes), read with a small metadata reader because REA does not decode them.
+The computed size, **1592 bytes (0x638)**, matches the native export's
+argument size, and the read/write loops in the DLL use 0x638 as the total.
+
+Everything is little-endian. Each section holds one record per slot (3 slots).
+
+| Offset | Size | Field | Notes |
+|---|---|---|---|
+| 0x000 | 3×4 | `flag[3]` | per-slot marker; the app sets it to 0 when clearing a slot |
+| 0x00c | 4 | `crc_value` | see "Image CRC" |
+| 0x010 | 2 | `gamepad_mode` | selects the default button layout (below) |
+| 0x012 | 2 | `cur_slot` | active slot; the app reads it live (`getUltimate2CurrentSlot`) before writing |
+| 0x014 | 3×32 | `file_name` | profile name, NUL padded |
+| 0x074 | 3×12 | `rumble` | `flag u32, zoom_out f32[2]` (left/right motor multiplier, 1.0 = unchanged) |
+| 0x098 | 3×8 | `joystick` | `flag u32, range[2] {start u8, end u8}`; defaults 0..128 |
+| 0x0b0 | 3×8 | `trigger` | same shape; the UI's percent × 255 / 100; defaults 0..255 |
+| 0x0c8 | 3×8 | `special_feature` | `flag u32, featrue u32` (bit field from `HandleSpecial_feature`, not decoded) |
+| 0x0e0 | 3×92 | `map_key` | `flag u32, key u32[22]` |
+| 0x1f4 | 3×216 | `record_macro_fun` | `flag u32, total_cnt u8, pad 3, record[4]` of 52 bytes: `file_name[32], gamepad_mode u8, special_flag u8, max_steps u16, offset u16, pad 2, key_map u32, cycles_num u32, interval_ms u32` |
+| 0x47c | 3×8 | `x_rumble` | `flag u32, range[2]`; defaults 1..100 |
+| 0x494 | 3×12 | `sixaxis` | `flag u32, keys_map u32, trigger_mode u8, sensitivity u8, dead_compensate u8, mapping_type u8` |
+| 0x4b8 | 3×12 | `dynamic` | light theme: `flag, color, bg_color` (u32) |
+| 0x4dc | 3×16 | `hotwheel` | light theme: `flag, color, bg_color` (u32), `speed u8`, pad 3 |
+| 0x50c | 3×100 | `single` | light theme: `flag u32, color u32[24]` |
+
+**Section flags.** When the user changes a section, `saveCurrentConfig` sets its
+`flag` to `enableFlag = 0x20200911` (a date, 2020-09-11). The gyro section
+uses `notenableFlag = 0x20190000` when gyro is off. A cleared section has 0.
+
+**Button codes** (`map_key.key[i]`, `BasicAdvanceUIData` constants) are bit
+masks: Start 0x1, L3 0x2, R3 0x4, Select 0x8, X 0x10, Y 0x20, Right 0x40,
+Left 0x80, Down 0x100, Up 0x200, L1 0x400, R1 0x800, B 0x1000, A 0x2000,
+L2 0x4000, Home 0x8000, Menu 0x10000, R2 0x20000, Screenshot 0x400000,
+Turbo 0x800000, Auto-turbo 0x1000000, P1 0x2000000, P2 0x4000000,
+P3 0x200000, P4 0x40000000, P5 0x100000. Right-stick directions are
+0x8000000 | 1/2/4/8 (up/down/left/right). "Invalid" is 0xFFFFFFFF.
+
+**Default layout.** The app decides whether `map_key` is customised by
+comparing it with a default array that depends on `gamepad_mode`:
+
+| index | 0 | 1 | 2 | 3 | 4..11 | 12 | 13 | 14..17 | 18..21 |
+|---|---|---|---|---|---|---|---|---|---|
+| mode 0 | A | B | X | Y | L1 R1 L2 R2 L3 R3 Select Start | Screenshot | Home | Up Down Left Right | 0 |
+| mode 1 | A | B | X | Y | (same) | Menu | Home | (same) | 0 |
+| other | B | A | Y | X | (same) | Menu | Home | (same) | 0 |
+
+Indices 18–21 are the four extra inputs. The UI fills them from its key slots
+27–30 (`readkey_map`), which are probably the back paddles and the extra
+shoulder buttons. Which index is which physical button is Unknown, and so is
+the meaning of each `gamepad_mode` value (mode 0 has a Screenshot key, so it is
+probably Switch).
+
+### Image CRC
+
+`ANSI_CRC_16_Ultimate2` (0x103c7f76 → 0x1040f4f0) runs **CRC-16/MODBUS**
+(reflected polynomial 0xA001, initial value 0xFFFF; the polynomial table is at
+0x10c4c0a8) over **all 1592 bytes, crc field included**. The UI stores the
+result, zero-extended, in `crc_value`. In `saveCurrentConfig` it computes the
+CRC *before* filling in the gyro and light sections, so the stored value does
+not cover the final image either. The firmware may well ignore it.
+`ConfigImage::update_crc` copies the formula.
+
+## Configuration transport (Derived, unverified on hardware)
+
+Implemented in `crates/protocol/src/ultimate2/config.rs`; `o8 probe config`
+runs the read path.
+
+### Reports
+
+Output (`send`, 0x103b4435 → 0x1040d290; write, 0x103b3cdd → 0x10448db0):
+a 64-byte report written to handle 0x10c63a10:
+
+```
+81 04 <header 16> <payload ≤45> 00…           PIDs 0x6009 0x2028 0x6012 0x600f 0x600b 0x2062
+81 nn 04 <header 16> <payload ≤45> 00…        any other PID; nn = 1 + 16 + payload length
+```
+
+Header (built at 0x10408bd0), little-endian:
+
+| Offset | Type | Field |
+|---|---|---|
+| 0 | u16 | command |
+| 2 | u16 | argument |
+| 4 | u16 | payload length (clamped to 45) |
+| 6 | u16 | CRC-16/MODBUS of the payload, only for PIDs 0x6006 0x3010 0x3011 0x6007 0x3109 0x6009 0x6012 0x600f 0x600b 0x2062 |
+| 8 | u32 | total size of the transfer |
+| 12 | u32 | offset of this chunk |
+
+Input (read at 0x103ccfee → 0x104470b0, handle 0x10c63a14, `ReadFile` of 64
+bytes with a 50 ms wait, report ID kept): the reply parser (0x1040bcd0)
+accepts `buf[0] == 0x02`, `buf[1] == 0x04`, then a 16-byte header with
+command **4** and, as argument, the command it answers. The length field
+(low 16 bits) gives the number of data bytes at `buf[18..]`. Other input
+reports are skipped, up to 10 per request.
+
+0x6013 is not in either PID list, so the official app would use the
+length-byte framing without a CRC for it, unless it normalises the PID first.
+`Framing::for_pid` follows the lists.
+
+### Commands
+
+| cmd | arg | Meaning | Reply |
+|---|---|---|---|
+| 1 | 0 | write payload at `offset` (total 0x638) | cmd 4 / arg 1, length = bytes accepted |
+| 2 | 0 | read `length` bytes at `offset` | cmd 4 / arg 2 with the data |
+| 6 | 0x123 | save (commit) | cmd 4 / arg 6 |
+| 7 | 0 or 1 | input reports off / on (`_Reportstate@8`) | none |
+| 0x120 | 0 | "is a controller connected?" (`_getUltimate2Connect`) | cmd 4 / arg 0x120, data[0] = 1 |
+
+Commands 6 and 7 are sent as a bare header (no CRC, all other fields 0).
+
+Read requests carry no real data, but the official code still sends `length`
+bytes from an uninitialised stack buffer as payload (MSVC debug builds fill it
+with 0xCC), CRC included. open-8bitdo sends the same 0xCC bytes.
+
+### Sequences
+
+- **Read image** (`_readUltimate2`, 0x10429100): loop over offsets 0..0x638,
+  request `min(remaining, 45)` bytes with cmd 2 (total 0x638), read up to 10
+  reports for the reply, advance by the reply's length. A chunk is abandoned
+  after 30 failed requests. The data goes in at the app's own offset, and the
+  reply's offset field is not checked. That is 36 requests in all. The managed
+  `readAdvance` does not turn input reports off for this.
+- **Current slot** (`_getUltimate2CurrentSlot`, 0x10423640): cmd 2, offset 0,
+  length 0x14, **total 0x14**, 5 tries. Slot = data bytes 0x12–0x13. The
+  managed wrapper sends cmd 7/0 before it and cmd 7/1 after it.
+- **Write image** (`_writeUltimate2`, 0x10435a30): for each chunk of up to 45
+  bytes, send cmd 1, `Sleep(10)`, read one report for the cmd 4 / arg 1
+  acknowledgement, and advance by its length (30 failures abort). Then
+  `Sleep(100)`, send cmd 6 / 0x123, and poll for the cmd 4 / arg 6
+  acknowledgement for about 3 s.
+- **Write one section** (`_writeUltimate2Sticks` and siblings, e.g.
+  0x10436a50): the same loop, but over that slot's record only (sticks:
+  offset `0x98 + slot*8`, 8 bytes, total still 0x638), then the same save.
+  The managed wrappers send cmd 7/0 before and cmd 7/1 after.
+- The managed `writeAdvance` first reads the live slot into `cur_slot`, then
+  writes the whole image. The UI computes `crc_value` beforehand.
+
+## Configuration functions (Derived, for later phases)
+
+Ultimate 2 code in the official app → `8BitDoAdvance.dll` exports:
+
+| Managed method (`Ultimate2_4Advance2`) | Native export |
+|---|---|
+| readAdvance / writeAdvance | `readUltimate2` / `writeUltimate2` (+ `getUltimate2CurrentSlot`) |
+| getCurrentSlot | `getUltimate2CurrentSlot` |
+| writeMapKey | `writeUltimate2MapKey` |
+| writeSticks | `writeUltimate2Sticks` |
+| writeTrigger | `writeUltimate2Trigger` |
+| writeVibration | `writeUltimate2Vibration` |
+| writesixaxis | `writeUltimate2sixaxis` |
+| writeSpecial / writedynamic / writesingle / writehotwheel | `writeUltimate2Special` / `…dynamic` / `…single` / `…hotwheel` |
+| readtheme / writetheme | `readUltimate2theme` / `writeUltimate2theme` |
+| readMacro / writeMacro / writeMacroName | `ReadMacro`, `EraseMacro`, `WriteMacro`, `writeUltimate2MacroName` |
+| WritePro3Name | `WriteUltimate2Name` |
+| UI: saveCurrentConfig, writeFlag* | `ANSI_CRC_16_Ultimate2` (config checksum) |
+
+The `_2_4` variants (`readUltimate2_4`, `writeUltimate2_4`, `ANSI_CRC_16_Ultimate2_4`,
+a 2324-byte struct) belong to `Ultimate2_4Advance`, most likely the older
+Ultimate 2.4G (`PID_Ultimate2_4 = 0x3012`, 20 keys in `readkey_map`).
+`Ultimate2_4Advance2` matches the Ultimate 2: 22 keys, as `readkey_map` gives
+for `PID_Ultimate2`, and 0x6012 appears in every framing list above.
+Macro transfer (`ReadMacro`/`WriteMacro`/`EraseMacro`) and themes are not
+analysed yet.
+
+## Hardware checklist for the configuration
+
+1. `o8 list --interfaces` in each mode: which PID and which interface (usage
+   page ≥ 0xFF00?) appear.
+2. `o8 probe config --save u2.bin`: does any interface answer? Does the image
+   make sense (`o8 config show u2.bin`: names, sticks 0..128, triggers 0..255)?
+3. Change one setting in the official app (Windows VM), then read again and
+   diff, to confirm offsets and the button index ↔ physical button table.
+4. Only after 1–3: try a write of one section and read it back.
+
+## Capture procedure
+
+1. Windows VM with the controller passed through over USB, official software installed.
+2. On the Linux host: `sudo modprobe usbmon`, then capture the controller's bus with Wireshark.
+3. In the official app, perform one action at a time (open the device page,
+   battery refresh) and write down timestamps.
+4. Save captures under `docs/protocol/captures/` (no personal data) and
+   replay them in `o8-protocol` tests through a fake `Transport`.

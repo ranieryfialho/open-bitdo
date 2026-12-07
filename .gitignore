@@ -1,0 +1,8 @@
+/target
+/dist
+*.AppImage
+/packaging/appimage/AppDir
+/packaging/flatpak/.flatpak-builder
+/packaging/flatpak/build-dir
+# Proprietary reference software: never commit or redistribute.
+/ref

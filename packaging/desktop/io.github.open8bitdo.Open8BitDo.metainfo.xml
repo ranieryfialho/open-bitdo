@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.open8bitdo.Open8BitDo</id>
+  <name>open-8bitdo</name>
+  <summary>Manage 8BitDo controllers on Linux</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <developer id="io.github.open8bitdo">
+    <name>open-8bitdo contributors</name>
+  </developer>
+  <description>
+    <p>
+      An open-source, community-made manager for 8BitDo controllers. It shows the
+      connected controllers and their battery level, with button mapping, profiles
+      and stick settings planned. Not affiliated with 8BitDo.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.open8bitdo.Open8BitDo.desktop</launchable>
+  <url type="homepage">https://github.com/OWNER/open-8bitdo</url>
+  <url type="bugtracker">https://github.com/OWNER/open-8bitdo/issues</url>
+  <content_rating type="oars-1.1"/>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <releases>
+    <release version="0.1.0" date="2026-12-07">
+      <description><p>Project skeleton: controller list and battery status.</p></description>
+    </release>
+  </releases>
+</component>

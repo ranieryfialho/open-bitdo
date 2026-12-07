@@ -1,0 +1,331 @@
+import { Theme } from "theme.slint";
+
+export struct ButtonRow {
+    index: int,
+    // What the physical input does by default, and what it does now.
+    default-name: string,
+    current: string,
+    changed: bool,
+    // One flag per entry of the choice list: is it part of the current function?
+    active: [bool],
+}
+
+// Size of the controller drawing relative to its 460 x 300 design grid.
+// PadView sets it from the space it has, so the drawing follows the window.
+global Pad {
+    in-out property <float> u: 1.2;
+}
+
+// A chip with a leader line to the spot on the controller it belongs to.
+component Callout inherits Rectangle {
+    in property <ButtonRow> info;
+    in property <bool> left-side;
+    in property <length> row-y;
+    in property <length> target-x;
+    in property <length> target-y;
+    in property <length> elbow-x;
+    in property <bool> selected;
+    in property <bool> centered: false;
+    in property <length> label-x: 0px;
+    callback clicked();
+
+    property <length> chip-w: 138px;
+    property <bool> hot: selected || ta.has-hover;
+    property <length> from-x: centered ? label-x + chip-w / 2 : left-side ? chip-w : root.width - chip-w;
+    property <length> from-y: centered ? (row-y < target-y ? row-y + 15px : row-y - 15px) : row-y;
+
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: self.width / 1px;
+        viewbox-height: self.height / 1px;
+        stroke: hot ? Theme.accent : info.changed ? Theme.accent.with-alpha(0.45) : #3a4250;
+        stroke-width: hot ? 2px : 1.2px;
+        commands: centered
+            ? "M \{from-x / 1px} \{from-y / 1px} L \{target-x / 1px} \{target-y / 1px}"
+            : "M \{from-x / 1px} \{from-y / 1px} L \{elbow-x / 1px} \{row-y / 1px} L \{target-x / 1px} \{target-y / 1px}";
+    }
+    // hotspot on the controller
+    Rectangle {
+        x: target-x - self.width / 2;
+        y: target-y - self.height / 2;
+        width: hot ? 16px : 8px;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: hot ? Theme.accent.with-alpha(0.35) : info.changed ? Theme.accent : #8792a5;
+        border-width: hot ? 2px : 0;
+        border-color: Theme.accent;
+        drop-shadow-blur: hot ? 14px : 0;
+        drop-shadow-color: Theme.accent;
+        animate width { duration: 120ms; }
+    }
+    chip := Rectangle {
+        x: centered ? label-x : left-side ? 0px : root.width - chip-w;
+        y: row-y - 15px;
+        width: chip-w;
+        height: 30px;
+        border-radius: 15px;
+        background: selected ? Theme.accent.with-alpha(0.22) : ta.has-hover ? Theme.surface-3 : Theme.surface-2;
+        border-width: 1px;
+        border-color: selected ? Theme.accent : info.changed ? Theme.accent.with-alpha(0.55) : Theme.border;
+        HorizontalLayout {
+            padding-left: 6px;
+            padding-right: 12px;
+            spacing: 8px;
+            if !info.changed: Rectangle { width: 6px; }
+            if info.changed: VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: max(22px, phys.preferred-width + 12px);
+                    height: 20px;
+                    border-radius: 10px;
+                    background: Theme.surface-3;
+                    phys := Text { text: info.default-name; font-size: 10px; font-weight: 700; color: Theme.dim; horizontal-alignment: center; vertical-alignment: center; }
+                }
+            }
+            if info.changed: Text { text: "→"; color: Theme.accent; font-size: 13px; vertical-alignment: center; }
+            Text {
+                text: info.current;
+                color: info.changed || selected ? Theme.text : #c3cad6;
+                font-size: 13px;
+                font-weight: info.changed ? 700 : 500;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+
+        }
+        ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    }
+}
+
+component Dot inherits Rectangle {
+    in property <length> cx;
+    in property <length> cy;
+    in property <length> r;
+    x: cx - r;
+    y: cy - r;
+    width: 2 * r;
+    height: 2 * r;
+    border-radius: r;
+}
+
+component Face inherits Dot {
+    in property <string> letter;
+    in property <color> tint;
+    background: @radial-gradient(circle, #343a46 0%, #1b1f26 70%, #121419 100%);
+    border-width: (1px * Pad.u);
+    border-color: #0a0b0e;
+    drop-shadow-blur: (6px * Pad.u);
+    drop-shadow-offset-y: (2px * Pad.u);
+    drop-shadow-color: #000000a0;
+    // gloss
+    Rectangle {
+        x: parent.width * 0.2;
+        y: parent.height * 0.1;
+        width: parent.width * 0.6;
+        height: parent.height * 0.32;
+        border-radius: self.height / 2;
+        background: @linear-gradient(180deg, #ffffff30 0%, #ffffff00 100%);
+    }
+    Text {
+        text: letter;
+        color: tint;
+        font-size: (17px * Pad.u);
+        font-weight: 800;
+        width: parent.width;
+        height: parent.height;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+component Stick inherits Rectangle {
+    in property <length> cx;
+    in property <length> cy;
+    // recess in the shell
+    Dot { cx: root.cx; cy: root.cy; r: (46px * Pad.u); background: @radial-gradient(circle, #07080a 60%, #1d2128 100%); border-width: (1px * Pad.u); border-color: #4a5260; }
+    // skirt
+    Dot { cx: root.cx; cy: root.cy; r: (37px * Pad.u); background: @radial-gradient(circle, #2b3039 0%, #16191e 100%);
+        drop-shadow-blur: (10px * Pad.u); drop-shadow-offset-y: (4px * Pad.u); drop-shadow-color: #000000c0; }
+    // grip ring
+    Dot { cx: root.cx; cy: root.cy; r: (31px * Pad.u); background: transparent; border-width: (3px * Pad.u); border-color: #0f1115; }
+    // concave cap
+    Dot { cx: root.cx; cy: root.cy; r: (25px * Pad.u); background: @radial-gradient(circle, #15181d 0%, #232831 75%, #353b46 100%); }
+    Dot { cx: root.cx; cy: root.cy - (15px * Pad.u); r: (4px * Pad.u); background: #ffffff10; }
+}
+
+component Shape inherits Path {
+    width: (460px * Pad.u);
+    height: (300px * Pad.u);
+    viewbox-width: 460;
+    viewbox-height: 300;
+}
+
+// The controller drawing (own artwork, 460 x 300 units), front or back.
+component Body inherits Rectangle {
+    in property <bool> back;
+    in property <bool> light: false;
+    property <color> edge: light ? #a3adbd : #5a6372;
+    width: (460px * Pad.u);
+    height: (300px * Pad.u);
+    property <string> outline: "M 120 26 C 160 18 195 20 215 28 C 225 32 235 32 245 28 C 265 20 300 18 340 26 C 395 36 425 70 438 120 C 450 170 458 225 448 262 C 440 290 405 298 385 280 C 368 265 355 240 340 222 C 330 212 318 208 300 208 L 160 208 C 142 208 130 212 120 222 C 105 240 92 265 75 280 C 55 298 20 290 12 262 C 2 225 10 170 22 120 C 35 70 65 36 120 26 Z";
+    property <brush> bumper: light ? @linear-gradient(180deg, #f6f8fb 0%, #dde2ea 60%, #cbd2dd 100%) : @linear-gradient(180deg, #4a5261 0%, #2c313a 60%, #22262d 100%);
+    property <brush> trigger: light ? @linear-gradient(180deg, #e9edf3 0%, #c4ccd8 100%) : @linear-gradient(180deg, #3d4450 0%, #23272e 100%);
+
+    // shoulders
+    if !back: Rectangle {
+        Shape { fill: bumper; stroke: edge; stroke-width: (1px * Pad.u);
+            commands: "M 62 40 C 70 18 100 8 135 8 C 160 8 178 14 186 26 L 186 34 C 150 30 110 32 62 46 Z"; }
+        Shape { fill: bumper; stroke: edge; stroke-width: (1px * Pad.u);
+            commands: "M 398 40 C 390 18 360 8 325 8 C 300 8 282 14 274 26 L 274 34 C 310 30 350 32 398 46 Z"; }
+    }
+    if back: Rectangle {
+        // triggers (L2/R2) behind the bumpers
+        Shape { fill: trigger; stroke: edge; stroke-width: (1px * Pad.u);
+            commands: "M 70 30 C 72 0 92 -14 115 -14 C 138 -14 152 -2 156 22 L 156 30 Z"; }
+        Shape { fill: trigger; stroke: edge; stroke-width: (1px * Pad.u);
+            commands: "M 390 30 C 388 0 368 -14 345 -14 C 322 -14 308 -2 304 22 L 304 30 Z"; }
+        // bumpers (L1/R1)
+        Shape { fill: bumper; stroke: edge; stroke-width: (1px * Pad.u);
+            commands: "M 54 46 C 62 20 95 8 132 8 C 158 8 176 14 184 28 L 184 38 C 150 32 105 34 54 52 Z"; }
+        Shape { fill: bumper; stroke: edge; stroke-width: (1px * Pad.u);
+            commands: "M 406 46 C 398 20 365 8 328 8 C 302 8 284 14 276 28 L 276 38 C 310 32 355 34 406 52 Z"; }
+    }
+
+    // shell
+    Shape {
+        fill: light ? @linear-gradient(160deg, #f8f9fc 0%, #e4e8ef 50%, #cdd4de 100%) : @linear-gradient(160deg, #3c4350 0%, #2a2f38 45%, #1d2027 100%);
+        stroke: light ? #9aa5b7 : #545d6c;
+        stroke-width: (1.2px * Pad.u);
+        commands: outline;
+    }
+    // rim light along the top edge
+    Shape {
+        stroke: light ? #ffffffe0 : #ffffff26;
+        stroke-width: (1.6px * Pad.u);
+        commands: "M 60 70 C 80 40 100 30 120 28 C 160 20 195 22 215 30 C 225 34 235 34 245 30 C 265 22 300 20 340 28 C 360 30 380 40 400 70";
+    }
+
+    if !back: Rectangle {
+        // center plate
+        Shape {
+            fill: light ? @linear-gradient(180deg, #ffffff60 0%, #0000001a 100%) : @linear-gradient(180deg, #ffffff08 0%, #00000020 100%);
+            stroke: light ? #00000018 : #ffffff10;
+            stroke-width: (1px * Pad.u);
+            commands: "M 170 66 C 190 58 270 58 290 66 C 300 70 300 150 290 162 C 270 172 190 172 170 162 C 160 150 160 70 170 66 Z";
+        }
+        Stick { cx: (112px * Pad.u); cy: (105px * Pad.u); }
+        Stick { cx: (292px * Pad.u); cy: (182px * Pad.u); }
+        // d-pad recess, cross, arrows
+        Dot { cx: (178px * Pad.u); cy: (182px * Pad.u); r: (48px * Pad.u); background: @radial-gradient(circle, #14171c 55%, #262b33 100%); border-width: (1px * Pad.u); border-color: #4a5260; }
+        Shape {
+            fill: @linear-gradient(180deg, #2e333c 0%, #181b20 100%);
+            stroke: #0a0b0e;
+            stroke-width: (1px * Pad.u);
+            commands: "M 165 146 Q 165 142 169 142 L 187 142 Q 191 142 191 146 L 191 169 L 214 169 Q 218 169 218 173 L 218 191 Q 218 195 214 195 L 191 195 L 191 218 Q 191 222 187 222 L 169 222 Q 165 222 165 218 L 165 195 L 142 195 Q 138 195 138 191 L 138 173 Q 138 169 142 169 L 165 169 Z";
+        }
+        Shape {
+            fill: #6a7384;
+            commands: "M 178 149 L 183 156 L 173 156 Z M 178 215 L 183 208 L 173 208 Z M 145 182 L 152 177 L 152 187 Z M 211 182 L 204 177 L 204 187 Z";
+        }
+        Dot { cx: (178px * Pad.u); cy: (182px * Pad.u); r: (6px * Pad.u); background: @radial-gradient(circle, #101215 0%, #20242a 100%); }
+        // face buttons
+        Dot { cx: (352px * Pad.u); cy: (102px * Pad.u); r: (52px * Pad.u); background: #00000030; }
+        Face { cx: (352px * Pad.u); cy: (70px * Pad.u); r: (19px * Pad.u); letter: "Y"; tint: #f2d04b; }
+        Face { cx: (384px * Pad.u); cy: (102px * Pad.u); r: (19px * Pad.u); letter: "B"; tint: #f2616f; }
+        Face { cx: (320px * Pad.u); cy: (102px * Pad.u); r: (19px * Pad.u); letter: "X"; tint: #5aa8ff; }
+        Face { cx: (352px * Pad.u); cy: (134px * Pad.u); r: (19px * Pad.u); letter: "A"; tint: #3ccf91; }
+        // select / start
+        Dot { cx: (187px * Pad.u); cy: (92px * Pad.u); r: (8px * Pad.u); background: @radial-gradient(circle, #2c313a 0%, #15181d 100%); border-width: (1px * Pad.u); border-color: #0a0b0e; }
+        Dot { cx: (273px * Pad.u); cy: (92px * Pad.u); r: (8px * Pad.u); background: @radial-gradient(circle, #2c313a 0%, #15181d 100%); border-width: (1px * Pad.u); border-color: #0a0b0e; }
+        Shape { stroke: #8a93a3; stroke-width: (1.2px * Pad.u); commands: "M 183 89 L 189 89 L 189 94 L 183 94 Z M 186 91 L 191 91 L 191 96 L 186 96 Z M 269 89 L 277 89 M 269 92 L 277 92 M 269 95 L 277 95"; }
+        // home with light ring + player LEDs
+        Dot { cx: (230px * Pad.u); cy: (86px * Pad.u); r: (17px * Pad.u); background: transparent; border-width: (2px * Pad.u); border-color: Theme.accent;
+            drop-shadow-blur: (14px * Pad.u); drop-shadow-color: Theme.accent.with-alpha(0.7); }
+        Dot { cx: (230px * Pad.u); cy: (86px * Pad.u); r: (14px * Pad.u); background: @radial-gradient(circle, #2c313a 0%, #121418 100%); }
+        Shape { stroke: Theme.accent.with-alpha(0.9); stroke-width: (1.6px * Pad.u); commands: "M 224 82 L 236 82 M 224 86 L 236 86 M 224 90 L 236 90"; }
+        for i in 4: Dot { cx: (218px * Pad.u) + i * (8px * Pad.u); cy: (108px * Pad.u); r: (2px * Pad.u); background: i == 0 ? Theme.accent : #3a414d;
+            drop-shadow-blur: i == 0 ? (6px * Pad.u) : 0; drop-shadow-color: Theme.accent; }
+        // extra small buttons and capture pill
+        Dot { cx: (207px * Pad.u); cy: (126px * Pad.u); r: (7px * Pad.u); background: @radial-gradient(circle, #2c313a 0%, #15181d 100%); border-width: (1px * Pad.u); border-color: #0a0b0e; }
+        Dot { cx: (253px * Pad.u); cy: (126px * Pad.u); r: (7px * Pad.u); background: @radial-gradient(circle, #2c313a 0%, #15181d 100%); border-width: (1px * Pad.u); border-color: #0a0b0e; }
+        Rectangle { x: (215px * Pad.u); y: (146px * Pad.u); width: (30px * Pad.u); height: (10px * Pad.u); border-radius: (5px * Pad.u); background: @linear-gradient(180deg, #2c313a 0%, #15181d 100%); border-width: (1px * Pad.u); border-color: #0a0b0e; }
+    }
+    if back: Rectangle {
+        // back paddles with grooves
+        for p in [
+            { x: (70px * Pad.u), y: (190px * Pad.u) }, { x: (118px * Pad.u), y: (150px * Pad.u) }, { x: (352px * Pad.u), y: (190px * Pad.u) }, { x: (304px * Pad.u), y: (150px * Pad.u) },
+        ]: Rectangle {
+            x: p.x; y: p.y; width: (38px * Pad.u); height: (80px * Pad.u); border-radius: (15px * Pad.u);
+            background: @linear-gradient(180deg, #2b3038 0%, #121418 100%);
+            border-width: (1px * Pad.u); border-color: #4a5260;
+            drop-shadow-blur: (8px * Pad.u); drop-shadow-offset-y: (3px * Pad.u); drop-shadow-color: #000000b0;
+            Rectangle { x: (12px * Pad.u); width: (14px * Pad.u); y: (26px * Pad.u); height: (2px * Pad.u); border-radius: (1px * Pad.u); background: #ffffff18; }
+            Rectangle { x: (12px * Pad.u); width: (14px * Pad.u); y: (34px * Pad.u); height: (2px * Pad.u); border-radius: (1px * Pad.u); background: #ffffff18; }
+            Rectangle { x: (12px * Pad.u); width: (14px * Pad.u); y: (42px * Pad.u); height: (2px * Pad.u); border-radius: (1px * Pad.u); background: #ffffff18; }
+        }
+        // battery cover and USB-C port
+        Shape { fill: light ? #00000012 : #00000030; stroke: light ? #00000020 : #ffffff14; stroke-width: (1px * Pad.u);
+            commands: "M 185 70 C 205 64 255 64 275 70 C 282 90 282 130 275 150 C 255 156 205 156 185 150 C 178 130 178 90 185 70 Z"; }
+        Rectangle { x: (216px * Pad.u); y: (24px * Pad.u); width: (28px * Pad.u); height: (8px * Pad.u); border-radius: (4px * Pad.u); background: #0a0b0e; border-width: (1px * Pad.u); border-color: #4a5260; }
+    }
+}
+
+export component PadView inherits Rectangle {
+    in property <bool> back;
+    in property <bool> light: false;
+    in property <[ButtonRow]> buttons;
+    in property <int> picking: -1;
+    callback pick(int);
+
+    // Drawing scale: as big as the panel allows, keeping room for the chips
+    // on both sides (138px each plus the leader lines) and the rows above and
+    // below. The layout was drawn at k = 1.2 in a 960 x 480 box.
+    property <float> k: max(0.6, min(1.5, min((root.width - 40px - 2 * (138px + 56px)) / 460px, (root.height - 16px) / 400px)));
+    property <float> sv: k / 1.2;
+    changed k => { Pad.u = k; }
+    init => { Pad.u = k; }
+
+    Rectangle {
+        width: min(root.width - 40px, 460px * k + 2 * (138px + 90px));
+        height: 400px * k;
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+
+    property <length> ox: (self.width - 460px * k) / 2;
+    property <length> oy: 74px * sv;
+
+    Body { x: ox; y: oy; back: root.back; light: root.light; }
+
+    if !back: Rectangle {
+        // left column
+        Callout { info: buttons[10]; left-side: true; row-y: 66px * sv; target-x: ox + 187px * k; target-y: oy + 92px * k; elbow-x: ox - 14px; selected: picking == 10; clicked => { root.pick(10); } }
+        Callout { info: buttons[8]; left-side: true; row-y: 132px * sv; target-x: ox + 112px * k; target-y: oy + 105px * k; elbow-x: ox - 14px; selected: picking == 8; clicked => { root.pick(8); } }
+        Callout { info: buttons[14]; left-side: true; row-y: 198px * sv; target-x: ox + 178px * k; target-y: oy + 160px * k; elbow-x: ox - 14px; selected: picking == 14; clicked => { root.pick(14); } }
+        Callout { info: buttons[16]; left-side: true; row-y: 264px * sv; target-x: ox + 156px * k; target-y: oy + 182px * k; elbow-x: ox - 14px; selected: picking == 16; clicked => { root.pick(16); } }
+        Callout { info: buttons[17]; left-side: true; row-y: 330px * sv; target-x: ox + 200px * k; target-y: oy + 182px * k; elbow-x: ox - 14px; selected: picking == 17; clicked => { root.pick(17); } }
+        Callout { info: buttons[15]; left-side: true; row-y: 396px * sv; target-x: ox + 178px * k; target-y: oy + 204px * k; elbow-x: ox - 14px; selected: picking == 15; clicked => { root.pick(15); } }
+        // right column
+        Callout { info: buttons[11]; left-side: false; row-y: 66px * sv; target-x: ox + 273px * k; target-y: oy + 92px * k; elbow-x: ox + 460px * k + 14px; selected: picking == 11; clicked => { root.pick(11); } }
+        Callout { info: buttons[3]; left-side: false; row-y: 132px * sv; target-x: ox + 369px * k; target-y: oy + 62px * k; elbow-x: ox + 460px * k + 14px; selected: picking == 3; clicked => { root.pick(3); } }
+        Callout { info: buttons[1]; left-side: false; row-y: 198px * sv; target-x: ox + 403px * k; target-y: oy + 102px * k; elbow-x: ox + 460px * k + 14px; selected: picking == 1; clicked => { root.pick(1); } }
+        Callout { info: buttons[2]; left-side: false; row-y: 264px * sv; target-x: ox + 333px * k; target-y: oy + 116px * k; elbow-x: ox + 460px * k + 14px; selected: picking == 2; clicked => { root.pick(2); } }
+        Callout { info: buttons[0]; left-side: false; row-y: 330px * sv; target-x: ox + 369px * k; target-y: oy + 142px * k; elbow-x: ox + 460px * k + 14px; selected: picking == 0; clicked => { root.pick(0); } }
+        Callout { info: buttons[9]; left-side: false; row-y: 396px * sv; target-x: ox + 292px * k; target-y: oy + 182px * k; elbow-x: ox + 460px * k + 14px; selected: picking == 9; clicked => { root.pick(9); } }
+        // Home above the pad, Captura below it
+        Callout { info: buttons[13]; centered: true; label-x: ox + 230px * k - 69px; row-y: 22px * sv; target-x: ox + 230px * k; target-y: oy + 71px * k; left-side: true; elbow-x: 0px; selected: picking == 13; clicked => { root.pick(13); } }
+        Callout { info: buttons[12]; centered: true; label-x: ox + 230px * k - 69px; row-y: 458px * sv; target-x: ox + 230px * k; target-y: oy + 151px * k; left-side: true; elbow-x: 0px; selected: picking == 12; clicked => { root.pick(12); } }
+    }
+    if back: Rectangle {
+        Callout { info: buttons[6]; left-side: true; row-y: 66px * sv; target-x: ox + 110px * k; target-y: oy - 5px * k; elbow-x: ox - 14px; selected: picking == 6; clicked => { root.pick(6); } }
+        Callout { info: buttons[4]; left-side: true; row-y: 132px * sv; target-x: ox + 110px * k; target-y: oy + 20px * k; elbow-x: ox - 14px; selected: picking == 4; clicked => { root.pick(4); } }
+        Callout { info: buttons[18]; left-side: true; row-y: 264px * sv; target-x: ox + 89px * k; target-y: oy + 230px * k; elbow-x: ox - 14px; selected: picking == 18; clicked => { root.pick(18); } }
+        Callout { info: buttons[19]; left-side: true; row-y: 330px * sv; target-x: ox + 137px * k; target-y: oy + 200px * k; elbow-x: ox - 14px; selected: picking == 19; clicked => { root.pick(19); } }
+        Callout { info: buttons[7]; left-side: false; row-y: 66px * sv; target-x: ox + 350px * k; target-y: oy - 5px * k; elbow-x: ox + 460px * k + 14px; selected: picking == 7; clicked => { root.pick(7); } }
+        Callout { info: buttons[5]; left-side: false; row-y: 132px * sv; target-x: ox + 350px * k; target-y: oy + 20px * k; elbow-x: ox + 460px * k + 14px; selected: picking == 5; clicked => { root.pick(5); } }
+        Callout { info: buttons[20]; left-side: false; row-y: 264px * sv; target-x: ox + 371px * k; target-y: oy + 230px * k; elbow-x: ox + 460px * k + 14px; selected: picking == 20; clicked => { root.pick(20); } }
+        Callout { info: buttons[21]; left-side: false; row-y: 330px * sv; target-x: ox + 323px * k; target-y: oy + 200px * k; elbow-x: ox + 460px * k + 14px; selected: picking == 21; clicked => { root.pick(21); } }
+    }
+    }
+}

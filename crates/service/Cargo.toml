@@ -1,0 +1,11 @@
+[package]
+name = "o8-service"
+description = "Application workflows shared by the CLI and the GUI"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+o8-core.workspace = true
+o8-protocol.workspace = true
+o8-hid.workspace = true

@@ -1,0 +1,576 @@
+import { ScrollView, Palette } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Icon } from "icons.slint";
+import { PrimaryButton, GhostButton, TextField, Card, Pill } from "widgets.slint";
+import { PadView, ButtonRow } from "pad.slint";
+import { SlotForm, SlotCard, RangesPage, VibrationPage, InfoPage, WelcomePage } from "profile.slint";
+
+export { SlotForm, SlotCard, ButtonRow }
+
+export struct ControllerRow {
+    name: string,
+    connection: string,
+    battery-known: bool,
+    battery-percent: int,
+    charging: bool,
+    low: bool,
+    // Short detail line: battery source, or why it is unavailable.
+    detail: string,
+}
+
+component BatteryBar inherits Rectangle {
+    in property <int> percent;
+    in property <bool> low;
+    in property <bool> charging;
+    height: 6px;
+    border-radius: 3px;
+    background: Theme.surface-3;
+    Rectangle {
+        x: 0;
+        width: parent.width * clamp(percent, 0, 100) / 100;
+        border-radius: parent.border-radius;
+        background: low ? Theme.danger : charging ? Theme.ok : Theme.accent-grad;
+        animate width { duration: 400ms; easing: ease-out; }
+    }
+}
+
+component NavItem inherits Rectangle {
+    in property <string> label;
+    in property <int> icon;
+    in property <bool> active;
+    in property <string> trailing;
+    callback clicked();
+    height: 40px;
+    border-radius: 10px;
+    background: active ? Theme.accent.with-alpha(0.14) : ta.has-hover ? Theme.surface-2 : transparent;
+    Rectangle {
+        x: 0; y: 10px; width: 3px; height: 20px; border-radius: 2px;
+        background: active ? Theme.accent : transparent;
+    }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 12px;
+        spacing: 12px;
+        VerticalLayout { alignment: center; Icon { kind: root.icon; ink: active ? Theme.accent : Theme.dim; width: 20px; height: 20px; } }
+        Text { text: label; color: active ? Theme.text : #b8c0cd; font-weight: active ? 600 : 400; vertical-alignment: center; horizontal-stretch: 1; }
+        if trailing != "": Text { text: trailing; color: Theme.faint; font-size: 11px; vertical-alignment: center; }
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component SlotItem inherits Rectangle {
+    in property <int> number;
+    in property <SlotCard> card;
+    in property <bool> active;
+    callback clicked();
+    height: 48px;
+    border-radius: 12px;
+    background: active ? Theme.surface-2 : ta.has-hover ? Theme.surface : transparent;
+    border-width: 1px;
+    border-color: active ? Theme.accent.with-alpha(0.6) : transparent;
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 12px;
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 30px; height: 30px; border-radius: 9px;
+                background: active ? Theme.accent-grad : Theme.surface-3;
+                Text { text: number; color: active ? white : Theme.dim; font-weight: 700; }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text { text: card.name == "" ? @tr("Perfil {}", number) : card.name; color: Theme.text; font-weight: 500; overflow: elide; }
+            if card.active: Text { text: @tr("em uso no controle"); color: Theme.ok; font-size: 11px; }
+        }
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component SectionLabel inherits Text {
+    color: Theme.faint;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 1px;
+}
+
+component ControllerCard inherits Rectangle {
+    in property <ControllerRow> info;
+    border-radius: Theme.radius;
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+    height: layout.preferred-height;
+    layout := HorizontalLayout {
+        padding: 20px;
+        spacing: 18px;
+        Rectangle {
+            width: 52px; height: 52px; border-radius: 14px;
+            background: Theme.accent.with-alpha(0.14);
+            Icon { kind: 8; ink: Theme.accent; width: 28px; height: 28px; }
+        }
+        VerticalLayout {
+            spacing: 8px;
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                spacing: 10px;
+                Text { text: info.name; font-size: 16px; font-weight: 600; color: Theme.text; overflow: elide; horizontal-stretch: 1; }
+                Pill { text: info.connection; }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout { alignment: center; horizontal-stretch: 1;
+                    BatteryBar { percent: info.battery-known ? info.battery-percent : 0; low: info.low; charging: info.charging; }
+                }
+                Text {
+                    text: info.battery-known ? (info.charging ? "⚡ " : "") + info.battery-percent + "%" : "—";
+                    font-weight: 700; color: info.low ? Theme.danger : Theme.text; min-width: 48px; horizontal-alignment: right;
+                }
+            }
+            Text { text: info.detail; font-size: 12px; color: Theme.dim; wrap: word-wrap; }
+        }
+    }
+}
+
+component ChoiceChip inherits Rectangle {
+    in property <string> text;
+    in property <bool> on;
+    in property <bool> is-default;
+    callback clicked();
+    height: 36px;
+    border-radius: 10px;
+    background: on ? Theme.accent.with-alpha(0.22) : ta.has-hover ? Theme.surface-3 : Theme.surface-2;
+    border-width: 1px;
+    border-color: on ? Theme.accent : is-default ? Theme.faint : Theme.border;
+    Text { text: root.text; color: on ? Theme.text : #c3cad6; font-weight: on ? 700 : 500; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+export component AppWindow inherits Window {
+    in property <[ControllerRow]> controllers;
+    in property <bool> busy;
+    in property <bool> needs-permission;
+    in property <string> error;
+    callback refresh();
+    callback setup-access();
+
+    // 0 devices, 1 open file, 2 mapping, 3 macros, 4 sticks, 5 triggers,
+    // 6 vibration, 7 lights, 8 motion.
+    in-out property <int> page: 1;
+    in-out property <string> profile-path;
+    in property <string> profile-status;
+    in property <bool> profile-error;
+    in property <bool> profile-loaded;
+    in property <bool> profile-dirty;
+    in property <int> profile-slot;
+    in property <int> profile-active-slot;
+    in-out property <SlotForm> form;
+    in property <[ButtonRow]> buttons;
+    in property <[SlotCard]> cards;
+    in property <[string]> choices;
+    in-out property <int> picking: -1;
+    in-out property <bool> back-view: false;
+    in-out property <bool> light-body: false;
+    callback open-profile(string);
+    callback browse-profile();
+    callback save-profile(string);
+    callback select-slot(int);
+    callback form-changed(string);
+    callback pick-button(int, int);
+    // Adds or removes a button from the function (A+B and so on).
+    callback toggle-button(int, int);
+    in-out property <bool> combine: false;
+    callback reset-button(int);
+
+    title: "open-8bitdo";
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    min-width: 1100px;
+    min-height: 700px;
+    background: Theme.bg;
+    init => { Palette.color-scheme = ColorScheme.dark; }
+
+    property <[string]> titles: [
+        @tr("Dispositivos"), @tr("Abrir perfil"), @tr("Mapeamento de botões"), @tr("Macros"),
+        @tr("Analógicos"), @tr("Gatilhos"), @tr("Vibração"), @tr("Iluminação RGB"), @tr("Movimento"),
+    ];
+
+    HorizontalLayout {
+        // ================= sidebar =================
+        Rectangle {
+            width: 260px;
+            background: Theme.sidebar;
+            Rectangle { x: parent.width - 1px; width: 1px; background: Theme.border; }
+            VerticalLayout {
+                padding: 16px;
+                spacing: 6px;
+
+                // brand
+                HorizontalLayout {
+                    padding-left: 6px;
+                    padding-bottom: 14px;
+                    spacing: 10px;
+                    Rectangle {
+                        width: 32px; height: 32px; border-radius: 10px;
+                        background: Theme.accent-grad;
+                        Text { text: "o8"; color: white; font-weight: 800; font-size: 14px; }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Text { text: "open-8bitdo"; color: Theme.text; font-weight: 700; font-size: 15px; }
+                        Text { text: @tr("gerenciador de controles"); color: Theme.faint; font-size: 11px; }
+                    }
+                }
+
+                // connected controller
+                Rectangle {
+                    border-radius: 12px;
+                    background: Theme.surface;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    height: dev.preferred-height;
+                    dev := VerticalLayout {
+                        padding: 12px;
+                        spacing: 8px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            VerticalLayout { alignment: center;
+                                Rectangle { width: 8px; height: 8px; border-radius: 4px; background: controllers.length > 0 ? Theme.ok : Theme.faint; }
+                            }
+                            Text {
+                                text: controllers.length > 0 ? controllers[0].name : @tr("Nenhum controle conectado");
+                                color: controllers.length > 0 ? Theme.text : Theme.dim;
+                                font-size: 13px; font-weight: 600; overflow: elide; horizontal-stretch: 1;
+                            }
+                        }
+                        if controllers.length > 0: HorizontalLayout {
+                            spacing: 8px;
+                            VerticalLayout { alignment: center; horizontal-stretch: 1;
+                                BatteryBar {
+                                    percent: controllers[0].battery-known ? controllers[0].battery-percent : 0;
+                                    low: controllers[0].low; charging: controllers[0].charging;
+                                }
+                            }
+                            Text { text: controllers[0].battery-known ? controllers[0].battery-percent + "%" : controllers[0].connection; color: Theme.dim; font-size: 11px; }
+                        }
+                    }
+                    TouchArea { mouse-cursor: pointer; clicked => { root.page = 0; } }
+                }
+
+                Rectangle { height: 14px; }
+                SectionLabel { text: @tr("PERFIS"); }
+                if !profile-loaded: NavItem { label: @tr("Abrir arquivo…"); icon: 9; active: page == 1; clicked => { root.page = 1; } }
+                for c[i] in cards: SlotItem {
+                    number: i + 1;
+                    card: c;
+                    active: profile-loaded && i == profile-slot;
+                    clicked => { root.select-slot(i); if root.page < 2 { root.page = 2; } }
+                }
+
+                Rectangle { height: 14px; }
+                SectionLabel { text: @tr("AJUSTES"); }
+                NavItem { label: @tr("Mapeamento"); icon: 1; active: page == 2; clicked => { root.page = 2; } }
+                NavItem { label: @tr("Analógicos"); icon: 3; active: page == 4; clicked => { root.page = 4; } }
+                NavItem { label: @tr("Gatilhos"); icon: 4; active: page == 5; clicked => { root.page = 5; } }
+                NavItem { label: @tr("Vibração"); icon: 5; active: page == 6; clicked => { root.page = 6; } }
+                NavItem { label: @tr("Macros"); icon: 2; active: page == 3; trailing: @tr("em breve"); clicked => { root.page = 3; } }
+                NavItem { label: @tr("Iluminação"); icon: 6; active: page == 7; trailing: @tr("em breve"); clicked => { root.page = 7; } }
+                NavItem { label: @tr("Movimento"); icon: 7; active: page == 8; trailing: @tr("em breve"); clicked => { root.page = 8; } }
+
+                Rectangle { vertical-stretch: 1; }
+                NavItem { label: @tr("Dispositivos"); icon: 8; active: page == 0; clicked => { root.page = 0; } }
+                if profile-loaded: NavItem { label: @tr("Abrir outro arquivo"); icon: 9; active: page == 1; clicked => { root.page = 1; } }
+            }
+        }
+
+        // ================= main =================
+        VerticalLayout {
+            horizontal-stretch: 1;
+            padding-left: 32px;
+            padding-right: 32px;
+            padding-top: 24px;
+            padding-bottom: 20px;
+            spacing: 20px;
+
+            // header
+            HorizontalLayout {
+                spacing: 16px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 4px;
+                    Text { text: titles[page]; font-size: 26px; font-weight: 700; color: Theme.text; }
+                    if page >= 2 && profile-loaded: HorizontalLayout {
+                        spacing: 8px;
+                        Text {
+                            text: @tr("Perfil {}", profile-slot + 1) + (profile-slot == profile-active-slot ? " · " + @tr("em uso no controle") : "");
+                            color: Theme.dim; font-size: 13px; vertical-alignment: center;
+                        }
+                    }
+                }
+                if page >= 2 && profile-loaded: VerticalLayout {
+                    alignment: center;
+                    TextField {
+                        width: 260px;
+                        text: form.name;
+                        placeholder: @tr("Nome do perfil");
+                        edited(t) => { root.form.name = t; root.form-changed("name"); }
+                    }
+                }
+                if profile-loaded: VerticalLayout {
+                    alignment: center;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        if profile-dirty: VerticalLayout { alignment: center;
+                            HorizontalLayout { spacing: 6px;
+                                VerticalLayout { alignment: center; Rectangle { width: 7px; height: 7px; border-radius: 3.5px; background: Theme.warn; } }
+                                Text { text: @tr("Alterações não salvas"); color: Theme.warn; font-size: 12px; vertical-alignment: center; }
+                            }
+                        }
+                        PrimaryButton {
+                            text: profile-dirty ? @tr("Salvar") : @tr("Salvo");
+                            icon: 11;
+                            enabled: profile-dirty;
+                            clicked => { root.save-profile(root.profile-path); }
+                        }
+                    }
+                }
+            }
+
+            // ---- devices ----
+            if page == 0: VerticalLayout {
+                vertical-stretch: 1;
+                spacing: 14px;
+                HorizontalLayout {
+                    spacing: 10px;
+                    Text { text: busy ? @tr("Procurando controles…") : @tr("{} controle(s) encontrado(s)", controllers.length); color: Theme.dim; vertical-alignment: center; horizontal-stretch: 1; }
+                    GhostButton { text: @tr("Atualizar"); clicked => { root.refresh(); } }
+                }
+                if needs-permission: Card {
+                    title: @tr("Falta liberar o acesso ao controle");
+                    subtitle: @tr("É uma configuração única do sistema; ela pede sua senha.");
+                    HorizontalLayout { alignment: start; PrimaryButton { text: @tr("Configurar acesso"); clicked => { root.setup-access(); } } }
+                }
+                if error != "": Text { text: error; color: Theme.danger; wrap: word-wrap; }
+                if controllers.length == 0 && !busy: VerticalLayout {
+                    alignment: center;
+                    vertical-stretch: 1;
+                    spacing: 8px;
+                    HorizontalLayout { alignment: center;
+                        Rectangle { width: 64px; height: 64px; border-radius: 20px; background: Theme.surface-2;
+                            Icon { kind: 8; ink: Theme.faint; width: 34px; height: 34px; } }
+                    }
+                    Text { text: @tr("Nenhum controle 8BitDo encontrado"); font-size: 17px; font-weight: 600; horizontal-alignment: center; color: Theme.text; }
+                    Text { text: @tr("Conecte por cabo, receptor 2.4G ou Bluetooth e clique em Atualizar."); horizontal-alignment: center; color: Theme.dim; }
+                }
+                if controllers.length > 0: ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout { spacing: 12px; alignment: start;
+                        for row in controllers: ControllerCard { info: row; }
+                    }
+                }
+            }
+
+            // ---- open file ----
+            if page == 1: WelcomePage {
+                vertical-stretch: 1;
+                path <=> root.profile-path;
+                status: root.profile-status;
+                status-error: root.profile-error;
+                open-file(p) => { root.open-profile(p); }
+                browse => { root.browse-profile(); }
+            }
+
+            if page >= 2 && !profile-loaded: VerticalLayout {
+                vertical-stretch: 1;
+                alignment: center;
+                spacing: 14px;
+                Text { text: @tr("Nenhum perfil aberto"); color: Theme.text; font-size: 18px; font-weight: 600; horizontal-alignment: center; }
+                HorizontalLayout { alignment: center; PrimaryButton { text: @tr("Abrir arquivo"); icon: 9; clicked => { root.page = 1; } } }
+            }
+
+            // ---- mapping ----
+            if page == 2 && profile-loaded: VerticalLayout {
+                vertical-stretch: 1;
+                spacing: 16px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    GhostButton { text: @tr("Frente"); on: !root.back-view; width: 96px; clicked => { root.back-view = false; } }
+                    GhostButton { text: @tr("Traseira"); on: root.back-view; width: 96px; clicked => { root.back-view = true; } }
+                    GhostButton { text: root.light-body ? @tr("Corpo claro") : @tr("Corpo grafite"); width: 124px; clicked => { root.light-body = !root.light-body; } }
+                    Rectangle { horizontal-stretch: 1; }
+                    VerticalLayout { alignment: center;
+                        Text { text: @tr("Clique num botão para mudar a função dele"); color: Theme.dim; font-size: 12px; }
+                    }
+                    Pill { text: form.buttons-state; on: form.buttons-state == "personalizado"; }
+                }
+                Rectangle {
+                    vertical-stretch: 1;
+                    border-radius: 20px;
+                    background: @radial-gradient(circle, #1a1f2a 0%, #0f1217 70%);
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    PadView {
+                        x: 0; y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        back: root.back-view;
+                        light: root.light-body;
+                        buttons: root.buttons;
+                        picking: root.picking;
+                        pick(i) => { root.picking = root.picking == i ? -1 : i; }
+                    }
+                }
+                if profile-status != "": Text { text: profile-status; color: profile-error ? Theme.danger : Theme.faint; font-size: 12px; }
+            }
+
+            if page == 3 && profile-loaded: InfoPage { vertical-stretch: 1; title: @tr("Macros"); icon: 2; info: form.macro-info; }
+            if page == 4 && profile-loaded: RangesPage {
+                vertical-stretch: 1;
+                kind: 0;
+                state: form.sticks-state;
+                maximum: 128;
+                l0: form.stick-l0; l1: form.stick-l1; r0: form.stick-r0; r1: form.stick-r1;
+                edit(side, a, b) => {
+                    if side == "l" { root.form.stick-l0 = a; root.form.stick-l1 = b; }
+                    else { root.form.stick-r0 = a; root.form.stick-r1 = b; }
+                    root.form-changed("sticks");
+                }
+            }
+            if page == 5 && profile-loaded: RangesPage {
+                vertical-stretch: 1;
+                kind: 1;
+                state: form.triggers-state;
+                maximum: 255;
+                l0: form.trig-l0; l1: form.trig-l1; r0: form.trig-r0; r1: form.trig-r1;
+                edit(side, a, b) => {
+                    if side == "l" { root.form.trig-l0 = a; root.form.trig-l1 = b; }
+                    else { root.form.trig-r0 = a; root.form.trig-r1 = b; }
+                    root.form-changed("triggers");
+                }
+            }
+            if page == 6 && profile-loaded: VibrationPage {
+                vertical-stretch: 1;
+                state: form.rumble-state;
+                left: form.rumble-l;
+                right: form.rumble-r;
+                edit(k, v) => {
+                    if k == "l" { root.form.rumble-l = v; } else { root.form.rumble-r = v; }
+                    root.form-changed("rumble");
+                }
+            }
+            if page == 7 && profile-loaded: InfoPage { vertical-stretch: 1; title: @tr("Iluminação RGB"); icon: 6; info: form.light-info; }
+            if page == 8 && profile-loaded: InfoPage { vertical-stretch: 1; title: @tr("Movimento (giroscópio)"); icon: 7; info: form.gyro-info; }
+        }
+    }
+
+    // ================= button drawer =================
+    if picking >= 0 && page == 2: Rectangle {
+        TouchArea { clicked => { root.picking = -1; } }
+        Rectangle {
+            x: parent.width - self.width - 16px;
+            y: 16px;
+            width: 360px;
+            height: parent.height - 32px;
+            border-radius: 18px;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border;
+            drop-shadow-blur: 40px;
+            drop-shadow-color: #000000a0;
+            TouchArea { }
+            VerticalLayout {
+                padding: 22px;
+                spacing: 16px;
+                HorizontalLayout {
+                    spacing: 12px;
+                    Rectangle {
+                        width: 48px; height: 48px; border-radius: 14px;
+                        background: Theme.accent-grad;
+                        Text { text: buttons[picking].default-name; color: white; font-weight: 800; font-size: 15px; overflow: elide; }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        Text { text: @tr("Botão {}", buttons[picking].default-name); color: Theme.text; font-size: 17px; font-weight: 700; }
+                        Text { text: @tr("Agora funciona como: {}", buttons[picking].current); color: Theme.dim; font-size: 12px; }
+                    }
+                    VerticalLayout { alignment: start;
+                        Rectangle {
+                            width: 32px; height: 32px; border-radius: 10px;
+                            background: closeta.has-hover ? Theme.surface-3 : transparent;
+                            Icon { kind: 10; ink: Theme.dim; width: 16px; height: 16px; }
+                            closeta := TouchArea { mouse-cursor: pointer; clicked => { root.picking = -1; } }
+                        }
+                    }
+                }
+                Rectangle { height: 1px; background: Theme.border; }
+
+                // Combine mode: several buttons pressed together, like A+B.
+                Rectangle {
+                    height: 44px;
+                    border-radius: 12px;
+                    background: root.combine ? Theme.accent.with-alpha(0.14) : Theme.surface-2;
+                    border-width: 1px;
+                    border-color: root.combine ? Theme.accent : Theme.border;
+                    HorizontalLayout {
+                        padding-left: 14px; padding-right: 12px; spacing: 10px;
+                        VerticalLayout {
+                            alignment: center; horizontal-stretch: 1;
+                            Text { text: @tr("Combinar botões"); color: Theme.text; font-size: 13px; font-weight: 600; }
+                            Text { text: root.combine ? @tr("Toque em vários para apertá-los juntos") : @tr("Ex.: A+B num botão só"); color: Theme.dim; font-size: 11px; overflow: elide; }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 38px; height: 22px; border-radius: 11px;
+                                background: root.combine ? Theme.accent : Theme.surface-3;
+                                Rectangle {
+                                    x: root.combine ? parent.width - self.width - 3px : 3px;
+                                    y: 3px; width: 16px; height: 16px; border-radius: 8px; background: white;
+                                    animate x { duration: 120ms; }
+                                }
+                            }
+                        }
+                    }
+                    TouchArea { mouse-cursor: pointer; clicked => { root.combine = !root.combine; } }
+                }
+
+                for group in [
+                    { title: @tr("Botões"), items: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] },
+                    { title: @tr("Direcional"), items: [13, 14, 15, 16] },
+                    { title: @tr("Sistema"), items: [11, 12, 17, 18, 19] },
+                    { title: @tr("Especial"), items: [0, 20, 21] },
+                ]: VerticalLayout {
+                    spacing: 8px;
+                    SectionLabel { text: group.title; }
+                    GridLayout {
+                        spacing: 6px;
+                        for ci[k] in group.items: ChoiceChip {
+                            row: floor(k / 4);
+                            col: mod(k, 4);
+                            text: choices[ci];
+                            on: root.combine ? buttons[picking].active[ci] : choices[ci] == buttons[picking].current;
+                            is-default: choices[ci] == buttons[picking].default-name;
+                            clicked => {
+                                if (root.combine && ci >= 1 && ci <= 16) {
+                                    root.toggle-button(root.picking, ci);
+                                } else {
+                                    root.pick-button(root.picking, ci);
+                                }
+                            }
+                        }
+                    }
+                }
+                Rectangle { vertical-stretch: 1; }
+                HorizontalLayout {
+                    spacing: 10px;
+                    GhostButton { text: @tr("Restaurar padrão"); horizontal-stretch: 1; clicked => { root.reset-button(root.picking); } }
+                    PrimaryButton { text: @tr("Concluir"); horizontal-stretch: 1; clicked => { root.picking = -1; } }
+                }
+            }
+        }
+    }
+}

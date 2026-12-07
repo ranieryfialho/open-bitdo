@@ -1,0 +1,42 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  packages:
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-22.04        # oldest glibc we support (2.35)
+            arch: x86_64
+          - runner: ubuntu-22.04-arm
+            arch: aarch64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: System libraries and tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libfontconfig-dev libxkbcommon-dev file
+          go install github.com/goreleaser/nfpm/v2/cmd/nfpm@latest
+          echo "$HOME/go/bin" >> "$GITHUB_PATH"
+          curl -fsSLo /usr/local/bin/appimagetool \
+            "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-${{ matrix.arch }}.AppImage"
+          chmod +x /usr/local/bin/appimagetool
+      - name: Build packages
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        run: make dist VERSION="${GITHUB_REF_NAME#v}" ARCH=${{ matrix.arch }}
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          draft: true

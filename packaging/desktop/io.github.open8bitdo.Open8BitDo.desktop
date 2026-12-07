@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=open-8bitdo
+GenericName=Controller Manager
+Comment=Manage 8BitDo controllers: battery, profiles and settings
+Exec=open-8bitdo
+Icon=io.github.open8bitdo.Open8BitDo
+Terminal=false
+Categories=Settings;HardwareSettings;
+Keywords=8bitdo;gamepad;controller;joystick;battery;
+StartupWMClass=open-8bitdo

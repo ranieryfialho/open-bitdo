@@ -1,0 +1,164 @@
+import { Theme } from "theme.slint";
+import { Icon } from "icons.slint";
+
+export component PrimaryButton inherits Rectangle {
+    horizontal-stretch: 0;
+    in property <string> text;
+    in property <int> icon: 0;
+    in property <bool> enabled: true;
+    callback clicked();
+    height: 38px;
+    min-width: row.preferred-width + 32px;
+    border-radius: 10px;
+    background: enabled ? Theme.accent-grad : Theme.surface-3;
+    opacity: enabled ? (ta.pressed ? 0.85 : 1) : 0.6;
+    drop-shadow-blur: enabled ? 16px : 0;
+    drop-shadow-color: Theme.accent.with-alpha(0.35);
+    row := HorizontalLayout {
+        alignment: center;
+        spacing: 8px;
+        if icon > 0: VerticalLayout { alignment: center; Icon { kind: icon; ink: white; width: 18px; height: 18px; } }
+        Text { text: root.text; color: enabled ? white : Theme.dim; font-weight: 600; vertical-alignment: center; }
+    }
+    ta := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+export component GhostButton inherits Rectangle {
+    horizontal-stretch: 0;
+    in property <string> text;
+    in property <bool> on: false;
+    callback clicked();
+    height: 36px;
+    min-width: label.preferred-width + 28px;
+    border-radius: 10px;
+    background: on ? Theme.accent.with-alpha(0.18) : ta.has-hover ? Theme.surface-3 : Theme.surface-2;
+    border-width: 1px;
+    border-color: on ? Theme.accent.with-alpha(0.7) : Theme.border;
+    label := Text { text: root.text; color: on ? Theme.text : Theme.dim; horizontal-alignment: center; vertical-alignment: center; font-weight: on ? 600 : 400; }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+export component TextField inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <length> font-size: 14px;
+    callback edited(string);
+    callback accepted(string);
+    height: 38px;
+    border-radius: 10px;
+    background: Theme.surface-2;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent : Theme.border;
+    Text {
+        x: 12px;
+        visible: input.text == "";
+        text: root.placeholder;
+        color: Theme.faint;
+        font-size: root.font-size;
+        vertical-alignment: center;
+    }
+    input := TextInput {
+        x: 12px;
+        width: parent.width - 24px;
+        text <=> root.text;
+        color: Theme.text;
+        font-size: root.font-size;
+        vertical-alignment: center;
+        single-line: true;
+        edited => { root.edited(self.text); }
+        accepted => { root.accepted(self.text); }
+    }
+}
+
+export component Pill inherits Rectangle {
+    in property <string> text;
+    in property <bool> on;
+    height: 22px;
+    width: t.preferred-width + 18px;
+    border-radius: 11px;
+    background: on ? Theme.accent.with-alpha(0.16) : Theme.surface-3;
+    t := Text { text: root.text; font-size: 11px; color: on ? Theme.accent : Theme.dim; horizontal-alignment: center; vertical-alignment: center; }
+}
+
+export component Card inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <string> badge;
+    border-radius: Theme.radius;
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+    height: box.preferred-height;
+    box := VerticalLayout {
+        padding: 20px;
+        spacing: 14px;
+        if title != "": HorizontalLayout {
+            spacing: 10px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+                Text { text: title; font-size: 15px; font-weight: 600; color: Theme.text; }
+                if subtitle != "": Text { text: subtitle; font-size: 12px; color: Theme.dim; wrap: word-wrap; }
+            }
+            if badge != "": Pill { text: badge; on: badge == "personalizado"; }
+        }
+        @children
+    }
+}
+
+// Single-value slider that only reports edits (so bindings stay intact).
+export component Slider inherits Rectangle {
+    in property <float> value;
+    in property <float> maximum: 100;
+    callback edited(float);
+    height: 28px;
+    property <float> frac: maximum > 0 ? clamp(value / maximum, 0, 1) : 0;
+    Rectangle { y: (parent.height - 6px) / 2; height: 6px; border-radius: 3px; background: Theme.surface-3; }
+    Rectangle { x: 0; y: (parent.height - 6px) / 2; width: 9px + (parent.width - 18px) * frac; height: 6px; border-radius: 3px; background: Theme.accent-grad; }
+    Rectangle {
+        x: (parent.width - 18px) * frac; y: (parent.height - 18px) / 2; width: 18px; height: 18px; border-radius: 9px;
+        background: white; drop-shadow-blur: 6px; drop-shadow-color: #0008;
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        function pick() { root.edited(clamp((self.mouse-x - 9px) / (root.width - 18px), 0, 1) * root.maximum); }
+        pointer-event(e) => { if e.kind == PointerEventKind.down { pick(); } }
+        moved => { if self.pressed { pick(); } }
+    }
+}
+
+// Two-thumb slider for a [low, high] range; the nearest thumb follows the pointer.
+export component RangeSlider inherits Rectangle {
+    in property <float> low;
+    in property <float> high;
+    in property <float> maximum: 100;
+    callback edited(float, float);
+    height: 28px;
+    property <int> dragging: 0;
+    property <float> lf: maximum > 0 ? clamp(low / maximum, 0, 1) : 0;
+    property <float> hf: maximum > 0 ? clamp(high / maximum, 0, 1) : 1;
+    Rectangle { y: (parent.height - 6px) / 2; height: 6px; border-radius: 3px; background: Theme.surface-3; }
+    Rectangle {
+        x: 9px + (parent.width - 18px) * lf; width: (parent.width - 18px) * (hf - lf);
+        y: (parent.height - 6px) / 2; height: 6px; border-radius: 3px; background: Theme.accent-grad;
+    }
+    for f in [lf, hf]: Rectangle {
+        x: (root.width - 18px) * f; y: (root.height - 18px) / 2; width: 18px; height: 18px; border-radius: 9px;
+        background: white; drop-shadow-blur: 6px; drop-shadow-color: #0008;
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        function at() -> float { return clamp((self.mouse-x - 9px) / (root.width - 18px), 0, 1) * root.maximum; }
+        function apply(v: float) {
+            if root.dragging == 1 { root.edited(min(v, root.high), root.high); }
+            else { root.edited(root.low, max(v, root.low)); }
+        }
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                root.dragging = abs(at() - root.low) <= abs(at() - root.high) && at() <= root.high ? 1 : 2;
+                apply(at());
+            }
+        }
+        moved => { if self.pressed { apply(at()); } }
+    }
+}

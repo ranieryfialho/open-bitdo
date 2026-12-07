@@ -1,0 +1,10 @@
+[package]
+name = "o8-hid"
+description = "hidraw adapter for open-8bitdo (enumeration, transport, sysfs battery)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+o8-core.workspace = true
+hidapi.workspace = true

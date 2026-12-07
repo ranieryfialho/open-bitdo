@@ -1,0 +1,33 @@
+# Maintainer: open-8bitdo contributors
+pkgname=open-8bitdo
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Manage 8BitDo controllers on Linux"
+arch=('x86_64' 'aarch64')
+url="https://github.com/OWNER/open-8bitdo"
+license=('GPL-3.0-or-later')
+depends=('fontconfig' 'libxkbcommon')
+optdepends=('mesa: hardware-accelerated rendering')
+makedepends=('cargo')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+prepare() {
+  cd "$pkgname-$pkgver"
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "$pkgname-$pkgver"
+  cargo build --frozen --release --workspace
+}
+
+check() {
+  cd "$pkgname-$pkgver"
+  cargo test --frozen --workspace
+}
+
+package() {
+  cd "$pkgname-$pkgver"
+  make install DESTDIR="$pkgdir" PREFIX=/usr
+}

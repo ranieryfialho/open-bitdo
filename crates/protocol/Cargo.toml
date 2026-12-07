@@ -1,0 +1,9 @@
+[package]
+name = "o8-protocol"
+description = "8BitDo HID report encoding/decoding per model"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+o8-core.workspace = true

@@ -1,0 +1,16 @@
+[package]
+name = "o8-cli"
+description = "Command-line tool for 8BitDo controllers"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "o8"
+path = "src/main.rs"
+
+[dependencies]
+o8-core.workspace = true
+o8-service.workspace = true
+anyhow.workspace = true
+clap.workspace = true

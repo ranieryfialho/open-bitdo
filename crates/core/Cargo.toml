@@ -1,0 +1,9 @@
+[package]
+name = "o8-core"
+description = "Domain types for open-8bitdo (no I/O)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+thiserror.workspace = true

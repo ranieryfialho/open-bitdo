@@ -1,0 +1,272 @@
+import { Theme } from "theme.slint";
+import { Icon } from "icons.slint";
+import { Card, Pill, Slider, RangeSlider, TextField, PrimaryButton, GhostButton } from "widgets.slint";
+import { ButtonRow } from "pad.slint";
+
+export { ButtonRow }
+
+export struct SlotForm {
+    name: string,
+    // Stick and trigger ranges, as [start, end] per side.
+    stick-l0: int, stick-l1: int, stick-r0: int, stick-r1: int,
+    trig-l0: int, trig-l1: int, trig-r0: int, trig-r1: int,
+    rumble-l: float, rumble-r: float,
+    // Per-section state: "padrão" or "personalizado".
+    sticks-state: string, triggers-state: string, rumble-state: string, buttons-state: string,
+    // Read-only summaries of what is not editable yet.
+    gyro-info: string, macro-info: string, light-info: string,
+}
+
+export struct SlotCard {
+    name: string,
+    active: bool,
+}
+
+component Stat inherits VerticalLayout {
+    in property <string> label;
+    in property <string> value;
+    spacing: 2px;
+    Text { text: label; font-size: 11px; color: Theme.dim; }
+    Text { text: value; font-size: 20px; font-weight: 700; color: Theme.text; }
+}
+
+// Top view of a stick: the dead zone (inner disc) and the outer limit (ring).
+component StickPreview inherits Rectangle {
+    in property <float> low;
+    in property <float> high;
+    in property <float> maximum: 128;
+    width: 170px;
+    height: 170px;
+    property <length> full: self.width;
+    Rectangle { width: full; height: full; border-radius: full / 2; background: Theme.surface-2; border-width: 1px; border-color: Theme.border; }
+    // usable area
+    Rectangle {
+        width: full * clamp(high / maximum, 0, 1);
+        height: self.width;
+        border-radius: self.width / 2;
+        background: Theme.accent.with-alpha(0.12);
+        border-width: 2px;
+        border-color: Theme.accent;
+        animate width { duration: 120ms; }
+    }
+    // dead zone
+    Rectangle {
+        width: full * clamp(low / maximum, 0, 1);
+        height: self.width;
+        border-radius: self.width / 2;
+        background: Theme.surface-3;
+        border-width: 1px;
+        border-color: Theme.faint;
+        animate width { duration: 120ms; }
+    }
+    Rectangle { width: 1px; height: full - 20px; background: #ffffff10; }
+    Rectangle { height: 1px; width: full - 20px; background: #ffffff10; }
+    Rectangle { width: 10px; height: 10px; border-radius: 5px; background: white; }
+}
+
+// Side view of a trigger's travel: grey before start, accent between start and end.
+component TriggerPreview inherits Rectangle {
+    in property <float> low;
+    in property <float> high;
+    in property <float> maximum: 255;
+    width: 64px;
+    height: 170px;
+    border-radius: 14px;
+    background: Theme.surface-2;
+    border-width: 1px;
+    border-color: Theme.border;
+    Rectangle {
+        x: 8px;
+        width: parent.width - 16px;
+        y: 8px + (parent.height - 16px) * clamp(low / maximum, 0, 1);
+        height: (parent.height - 16px) * clamp((high - low) / maximum, 0, 1);
+        border-radius: 8px;
+        background: @linear-gradient(180deg, #7b8cff 0%, #b07bff 100%);
+        animate y, height { duration: 120ms; }
+    }
+}
+
+component SidePanel inherits Card {
+    in property <string> side;
+    in property <int> kind; // 0 stick, 1 trigger
+    in property <float> low;
+    in property <float> high;
+    in property <float> maximum;
+    callback edited(float, float);
+    title: side;
+    HorizontalLayout {
+        spacing: 24px;
+        alignment: center;
+        if kind == 0: StickPreview { low: root.low; high: root.high; maximum: root.maximum; }
+        if kind == 1: TriggerPreview { low: root.low; high: root.high; maximum: root.maximum; }
+    }
+    RangeSlider {
+        low: root.low;
+        high: root.high;
+        maximum: root.maximum;
+        edited(a, b) => { root.edited(Math.round(a), Math.round(b)); }
+    }
+    HorizontalLayout {
+        Stat { label: kind == 0 ? @tr("Zona morta") : @tr("Início"); value: Math.round(low / maximum * 100) + "%"; horizontal-stretch: 1; }
+        Stat { label: kind == 0 ? @tr("Alcance máximo") : @tr("Fim"); value: Math.round(high / maximum * 100) + "%"; }
+    }
+}
+
+export component RangesPage inherits VerticalLayout {
+    in property <int> kind; // 0 sticks, 1 triggers
+    in property <string> state;
+    in property <int> maximum;
+    in property <int> l0;
+    in property <int> l1;
+    in property <int> r0;
+    in property <int> r1;
+    callback edit(string, int, int);
+    spacing: 16px;
+    alignment: start;
+    HorizontalLayout {
+        spacing: 10px;
+        Text {
+            text: kind == 0
+                ? @tr("Arraste as duas pontas: a da esquerda é a zona morta, a da direita o limite do movimento.")
+                : @tr("Defina em que ponto do curso o gatilho começa e termina de responder.");
+            color: Theme.dim;
+            wrap: word-wrap;
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+        }
+        Pill { text: root.state; on: root.state == "personalizado"; }
+    }
+    HorizontalLayout {
+        spacing: 16px;
+        SidePanel {
+            side: kind == 0 ? @tr("Analógico esquerdo") : @tr("Gatilho esquerdo (L2)");
+            kind: root.kind; low: root.l0; high: root.l1; maximum: root.maximum;
+            edited(a, b) => { root.edit("l", a, b); }
+        }
+        SidePanel {
+            side: kind == 0 ? @tr("Analógico direito") : @tr("Gatilho direito (R2)");
+            kind: root.kind; low: root.r0; high: root.r1; maximum: root.maximum;
+            edited(a, b) => { root.edit("r", a, b); }
+        }
+    }
+}
+
+component MotorCard inherits Card {
+    in property <string> name;
+    in property <float> value;
+    callback edited(float);
+    title: name;
+    HorizontalLayout {
+        alignment: start;
+        Text { text: Math.round(value * 100) + "%"; font-size: 40px; font-weight: 800; color: Theme.text; }
+    }
+    // intensity bars
+    HorizontalLayout {
+        spacing: 4px;
+        height: 36px;
+        for i in 20: VerticalLayout {
+            alignment: end;
+            Rectangle {
+                height: 6px + i * 1.5px;
+                border-radius: 2px;
+                background: (i + 1) / 20 <= value / 2 ? Theme.accent-grad : Theme.surface-3;
+            }
+        }
+    }
+    Slider { value: root.value; maximum: 2; edited(v) => { root.edited(Math.round(v * 20) / 20); } }
+    HorizontalLayout {
+        Text { text: "0%"; font-size: 11px; color: Theme.faint; horizontal-stretch: 1; }
+        Text { text: "100%"; font-size: 11px; color: Theme.faint; horizontal-stretch: 1; horizontal-alignment: center; }
+        Text { text: "200%"; font-size: 11px; color: Theme.faint; horizontal-stretch: 1; horizontal-alignment: right; }
+    }
+}
+
+export component VibrationPage inherits VerticalLayout {
+    in property <string> state;
+    in property <float> left;
+    in property <float> right;
+    callback edit(string, float);
+    spacing: 16px;
+    alignment: start;
+    HorizontalLayout {
+        Text { text: @tr("100% mantém a vibração que o jogo pede; menos suaviza, mais reforça."); color: Theme.dim; horizontal-stretch: 1; vertical-alignment: center; }
+        Pill { text: root.state; on: root.state == "personalizado"; }
+    }
+    HorizontalLayout {
+        spacing: 16px;
+        MotorCard { name: @tr("Motor esquerdo (forte)"); value: root.left; edited(v) => { root.edit("l", v); } }
+        MotorCard { name: @tr("Motor direito (suave)"); value: root.right; edited(v) => { root.edit("r", v); } }
+    }
+}
+
+export component InfoPage inherits VerticalLayout {
+    in property <string> title;
+    in property <string> info;
+    in property <int> icon;
+    alignment: start;
+    Card {
+        HorizontalLayout {
+            spacing: 18px;
+            Rectangle {
+                width: 56px; height: 56px; border-radius: 16px;
+                background: Theme.accent.with-alpha(0.14);
+                Icon { kind: root.icon; ink: Theme.accent; width: 28px; height: 28px; }
+            }
+            VerticalLayout {
+                spacing: 6px;
+                horizontal-stretch: 1;
+                HorizontalLayout {
+                    spacing: 10px;
+                    Text { text: root.title; font-size: 16px; font-weight: 600; color: Theme.text; }
+                    Pill { text: @tr("em breve"); }
+                }
+                Text { text: @tr("A edição desta parte ainda está sendo estudada. O que já está no controle é mantido quando você salva."); color: Theme.dim; wrap: word-wrap; }
+            }
+        }
+        Rectangle { height: 1px; background: Theme.border; }
+        Text { text: root.info; color: Theme.text; wrap: word-wrap; font-size: 13px; }
+    }
+}
+
+// Shown before any profile file is open.
+export component WelcomePage inherits VerticalLayout {
+    in-out property <string> path;
+    in property <string> status;
+    in property <bool> status-error;
+    callback open-file(string);
+    callback browse();
+    alignment: center;
+    HorizontalLayout {
+        alignment: center;
+        VerticalLayout {
+            width: 560px;
+            spacing: 18px;
+            HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 72px; height: 72px; border-radius: 22px;
+                    background: Theme.accent-grad;
+                    drop-shadow-blur: 30px; drop-shadow-color: Theme.accent.with-alpha(0.45);
+                    Icon { kind: 8; ink: white; width: 38px; height: 38px; }
+                }
+            }
+            Text { text: @tr("Abra um perfil para começar"); font-size: 24px; font-weight: 700; color: Theme.text; horizontal-alignment: center; }
+            Text {
+                text: @tr("Leia a configuração do controle com “o8 probe config --save u2.bin” e abra o arquivo aqui. Nada é gravado no controle por enquanto.");
+                color: Theme.dim; wrap: word-wrap; horizontal-alignment: center;
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                TextField {
+                    text <=> root.path;
+                    placeholder: @tr("Caminho do arquivo, ex.: ~/u2.bin");
+                    horizontal-stretch: 1;
+                    accepted(t) => { root.open-file(t); }
+                }
+                GhostButton { text: @tr("Procurar…"); width: 110px; clicked => { root.browse(); } }
+                PrimaryButton { text: @tr("Abrir"); icon: 9; clicked => { root.open-file(root.path); } }
+            }
+            if status != "": Text { text: status; color: status-error ? Theme.danger : Theme.dim; font-size: 12px; wrap: word-wrap; horizontal-alignment: center; }
+        }
+    }
+}

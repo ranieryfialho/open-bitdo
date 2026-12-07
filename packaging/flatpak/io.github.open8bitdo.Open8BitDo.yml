@@ -1,0 +1,43 @@
+# Flatpak / Flathub manifest. Cargo dependencies must be vendored for the
+# offline build: regenerate cargo-sources.json whenever Cargo.lock changes:
+#   python3 flatpak-cargo-generator.py ../../Cargo.lock -o cargo-sources.json
+# (https://github.com/flatpak/flatpak-builder-tools/tree/master/cargo)
+id: io.github.open8bitdo.Open8BitDo
+runtime: org.freedesktop.Platform
+runtime-version: '25.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: open-8bitdo
+finish-args:
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  - --device=dri
+  # hidraw nodes; Flatpak has no narrower permission for HID devices.
+  - --device=all
+  # Tray icon (StatusNotifierItem), used by a later version.
+  - --talk-name=org.kde.StatusNotifierWatcher
+  # In-app udev rule setup runs pkexec on the host. Flathub may ask to drop
+  # this and document a manual rule install instead.
+  - --talk-name=org.freedesktop.Flatpak
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+  env:
+    CARGO_HOME: /run/build/open-8bitdo/cargo
+modules:
+  - name: open-8bitdo
+    buildsystem: simple
+    build-commands:
+      - cargo --offline fetch --manifest-path Cargo.toml
+      - cargo --offline build --release --workspace
+      - install -Dm755 target/release/open-8bitdo /app/bin/open-8bitdo
+      - install -Dm755 target/release/o8 /app/bin/o8
+      - install -Dm644 packaging/desktop/io.github.open8bitdo.Open8BitDo.desktop /app/share/applications/io.github.open8bitdo.Open8BitDo.desktop
+      - install -Dm644 packaging/desktop/io.github.open8bitdo.Open8BitDo.metainfo.xml /app/share/metainfo/io.github.open8bitdo.Open8BitDo.metainfo.xml
+      - install -Dm644 packaging/icons/io.github.open8bitdo.Open8BitDo.svg /app/share/icons/hicolor/scalable/apps/io.github.open8bitdo.Open8BitDo.svg
+      - install -Dm644 packaging/udev/60-open-8bitdo.rules /app/share/open-8bitdo/60-open-8bitdo.rules
+    sources:
+      - type: dir
+        path: ../..
+      - cargo-sources.json
