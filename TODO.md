@@ -7,6 +7,12 @@ Situação atual: o app detecta controles 8BitDo. O formato dos perfis do
 Ultimate 2 e a forma de ler e gravar já estão no código, mas **nada foi testado
 no controle real**. Por isso o terminal só oferece comandos de leitura.
 
+**Lembretes rápidos**
+- [ ] Testar o app com o mouse: "Procurar…", "Combinar botões", vista Traseira (L4/R4/PL/PR), corpo claro/grafite.
+- [ ] Botões extras: a ordem 18=L4, 19=R4, 20=PL, 21=PR é suposição (item 2.4).
+- Regra: nada de gravar no controle pela CLI até a leitura ser confirmada no hardware (itens 2.3 a 2.5).
+- Nunca versionar nada de `ref/` (binários, imagens, firmware da 8BitDo).
+
 ---
 
 ## 1. Levar o projeto para o outro PC
