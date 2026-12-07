@@ -18,7 +18,7 @@ no controle real**. Por isso o terminal só oferece comandos de leitura.
   ```
   A pasta `ref/` (programa oficial da 8BitDo, 260 MB) vai junto: só serve para
   a análise e **nunca** pode ir para o git nem ser distribuída (já está no `.gitignore`).
-- [ ] O projeto ainda não está no git. Ver o item 4.
+- [x] O projeto já está no git. Ver o item 4.
 - [ ] Instale as dependências (no Bluefin/Silverblue, dentro de uma toolbox):
   ```sh
   toolbox create open-8bitdo-dev && toolbox enter open-8bitdo-dev
@@ -87,6 +87,10 @@ por USB, ou outro PC com Windows.
 - [ ] Descubra qual posição da tabela de botões corresponde a cada botão físico,
   principalmente os 4 extras (P1 a P4). Hoje é suposição: veja `default_keys` em
   `crates/protocol/src/ultimate2/image.rs`.
+  O Ultimate 2 tem os "extra bumpers" **L4/R4** (botões pequenos atrás, junto
+  aos gatilhos) e **2 paddles** traseiros. A interface chama as posições 18 e 19 de
+  L4 e R4 e as 20 e 21 de PL e PR (`tag_for` em `app/src/profile.rs`); troque se o
+  teste mostrar outra ordem. O desenho de cada botão também é aproximado.
 - [ ] Descubra o que significa cada valor de `gamepad_mode` (0, 1, 2…) e de `cur_slot`.
 - [ ] Confirme os campos de giroscópio, vibração, "special" e luzes.
 - [ ] Atualize o documento do protocolo trocando "Derived, unverified" por "Confirmed" onde for o caso.
@@ -137,10 +141,7 @@ por USB, ou outro PC com Windows.
 - [ ] **Macros e temas**: ainda não foram analisados. Funções do app oficial:
   `ReadMacro`, `WriteMacro`, `EraseMacro`, `writeUltimate2MacroName`, `readUltimate2theme`
   e `writeUltimate2theme` (tabela "Configuration functions" no documento).
-- [ ] **Nome e endereço do projeto**: trocar `OWNER` pelo seu usuário ou organização no
-  GitHub em `Cargo.toml`, `packaging/nfpm.yaml`, `packaging/aur/PKGBUILD` e
-  `packaging/desktop/*.metainfo.xml`. O ID `io.github.open8bitdo.Open8BitDo`
-  também depende disso: ele aparece nos nomes de arquivo em `packaging/` e no `Makefile`.
+- [x] **Endereço do projeto**: `OWNER` já foi trocado (ver item 4). Resta decidir o ID do app (item 4).
 - [ ] **Pacotes ainda não testados**:
   - AppImage: instale o `appimagetool` e rode `make appimage`;
   - Flatpak: gere `packaging/flatpak/cargo-sources.json` com o
@@ -158,8 +159,16 @@ por USB, ou outro PC com Windows.
 ## 4. Git
 - [x] Repositório criado localmente (branch `main`) com o primeiro commit, conferido
   sem `ref/`, `target/`, `dist/`, binários nem imagens.
-- [ ] Criar o repositório no GitHub e dar o primeiro `git push` (aí o CI roda pela primeira vez).
-  Antes, troque `OWNER` (item da seção 3).
+- [x] `OWNER` trocado por `ranieryfialho/open-bitdo` (Cargo.toml, nfpm, PKGBUILD, metainfo).
+- [x] Repositório: https://github.com/ranieryfialho/open-bitdo.git (remoto `origin`). README em português.
+- [ ] Conferir a primeira execução do CI no GitHub (Actions) e corrigir o que falhar.
+- [ ] O nome do repositório (`open-bitdo`) difere do nome do projeto (`open-8bitdo`): decidir se renomeia
+  o repositório ou mantém. Se renomear, atualizar as URLs de novo.
+- [ ] Escolher o ID final do app (`io.github.open8bitdo.Open8BitDo`) agora que o usuário é conhecido
+  (o padrão do Flathub seria `io.github.ranieryfialho.…`); renomear os arquivos em `packaging/` e no `Makefile`.
+- [ ] Traduzir o resto da documentação em inglês, se desejado (`docs/`, CLAUDE.md, mensagens do `o8`).
+- [ ] Visual do site da 8BitDo (ultimate-2-wireless-controller): o usuário gosta da identidade;
+  falta obter cores e fontes (print do site ou CSS) e aplicar ao tema.
 
 ---
 

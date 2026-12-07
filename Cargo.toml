@@ -7,7 +7,7 @@ default-members = ["crates/cli", "app"]
 version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
-repository = "https://github.com/OWNER/open-8bitdo"
+repository = "https://github.com/ranieryfialho/open-bitdo"
 authors = ["open-8bitdo contributors"]
 
 [workspace.dependencies]

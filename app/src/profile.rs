@@ -218,6 +218,19 @@ fn active_for(code: u32) -> Vec<bool> {
         .collect()
 }
 
+/// Printed name of the inputs that have no default function: the small extra
+/// bumpers L4/R4 and the two back paddles (the product page lists both).
+/// Which slot is which is a guess until a capture confirms it (TODO.md 2.4).
+fn tag_for(index: usize) -> &'static str {
+    match index {
+        18 => "L4",
+        19 => "R4",
+        20 => "PL",
+        21 => "PR",
+        _ => "",
+    }
+}
+
 fn rows_for(img: &ConfigImage, slot: usize) -> Vec<ButtonRow> {
     let defaults = u2_image::default_keys(img.gamepad_mode());
     effective_keys(img, slot)
@@ -227,6 +240,7 @@ fn rows_for(img: &ConfigImage, slot: usize) -> Vec<ButtonRow> {
         .map(|(i, (&k, d))| ButtonRow {
             index: i as i32,
             default_name: name_of(d).into(),
+            tag: tag_for(i).into(),
             current: name_of(k).into(),
             changed: k != d,
             active: ModelRc::new(VecModel::from(active_for(k))),

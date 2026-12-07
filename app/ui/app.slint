@@ -489,12 +489,12 @@ export component AppWindow inherits Window {
                     Rectangle {
                         width: 48px; height: 48px; border-radius: 14px;
                         background: Theme.accent-grad;
-                        Text { text: buttons[picking].default-name; color: white; font-weight: 800; font-size: 15px; overflow: elide; }
+                        Text { text: buttons[picking].tag != "" ? buttons[picking].tag : buttons[picking].default-name; color: white; font-weight: 800; font-size: 15px; overflow: elide; }
                     }
                     VerticalLayout {
                         alignment: center;
                         horizontal-stretch: 1;
-                        Text { text: @tr("Botão {}", buttons[picking].default-name); color: Theme.text; font-size: 17px; font-weight: 700; }
+                        Text { text: @tr("Botão {}", buttons[picking].tag != "" ? buttons[picking].tag : buttons[picking].default-name); color: Theme.text; font-size: 17px; font-weight: 700; }
                         Text { text: @tr("Agora funciona como: {}", buttons[picking].current); color: Theme.dim; font-size: 12px; }
                     }
                     VerticalLayout { alignment: start;

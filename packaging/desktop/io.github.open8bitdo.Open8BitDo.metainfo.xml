@@ -16,8 +16,8 @@
     </p>
   </description>
   <launchable type="desktop-id">io.github.open8bitdo.Open8BitDo.desktop</launchable>
-  <url type="homepage">https://github.com/OWNER/open-8bitdo</url>
-  <url type="bugtracker">https://github.com/OWNER/open-8bitdo/issues</url>
+  <url type="homepage">https://github.com/ranieryfialho/open-bitdo</url>
+  <url type="bugtracker">https://github.com/ranieryfialho/open-bitdo/issues</url>
   <content_rating type="oars-1.1"/>
   <supports>
     <control>pointing</control>

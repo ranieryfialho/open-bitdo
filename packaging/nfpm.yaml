@@ -7,12 +7,12 @@ version: ${VERSION}
 release: 1
 section: utils
 priority: optional
-maintainer: open-8bitdo contributors <https://github.com/OWNER/open-8bitdo>
+maintainer: open-8bitdo contributors <https://github.com/ranieryfialho/open-bitdo>
 description: |
   Manage 8BitDo controllers on Linux.
   Shows connected controllers and their battery level. Not affiliated with 8BitDo.
 vendor: open-8bitdo
-homepage: https://github.com/OWNER/open-8bitdo
+homepage: https://github.com/ranieryfialho/open-bitdo
 license: GPL-3.0-or-later
 
 contents:

@@ -1,100 +1,110 @@
 # open-8bitdo
 
-An open-source manager for 8BitDo controllers on Linux. It shows connected
-controllers and their battery level; button mapping, profiles, stick and
-trigger settings are planned. Community project, **not affiliated with 8BitDo**.
+Gerenciador de código aberto para controles 8BitDo no Linux. Mostra os
+controles conectados e o nível de bateria; mapeamento de botões, perfis e
+ajustes de analógicos e gatilhos estão em desenvolvimento. Projeto da
+comunidade, **sem vínculo com a 8BitDo**.
 
-> Status: early skeleton. Controller detection works; the Ultimate 2 vendor
-> protocol is being reverse-engineered (see [docs/protocol/ultimate2.md](docs/protocol/ultimate2.md)).
-> Battery levels appear today only where the Linux kernel already exposes them.
+> Situação: início do projeto. A detecção de controles funciona; o protocolo
+> proprietário do Ultimate 2 ainda está sendo decifrado (veja
+> [docs/protocol/ultimate2.md](docs/protocol/ultimate2.md)). A bateria só
+> aparece hoje onde o kernel do Linux já a informa. Nada foi testado ainda
+> no controle real, por isso o programa só edita arquivos de perfil.
 
-## Supported controllers
+## Controles suportados
 
-| Controller | Detect | Battery | Mapping |
+| Controle | Detecção | Bateria | Mapeamento |
 |---|---|---|---|
 | Ultimate 2 | ✅ | 🚧 | 🚧 |
 
-## Install
+## Instalação
 
-| Distro | Package |
+| Distribuição | Pacote |
 |---|---|
-| Debian, Ubuntu, Mint, Pop!_OS | `.deb` from Releases |
-| Fedora, openSUSE | `.rpm` from Releases |
-| Arch, Manjaro | AUR `open-8bitdo`, or `.pkg.tar.zst` from Releases |
-| Alpine | `.apk` from Releases |
-| Any distro | `.AppImage`, Flatpak, or `.tar.gz` |
+| Debian, Ubuntu, Mint, Pop!_OS | `.deb` em Releases |
+| Fedora, openSUSE | `.rpm` em Releases |
+| Arch, Manjaro | AUR `open-8bitdo`, ou `.pkg.tar.zst` em Releases |
+| Alpine | `.apk` em Releases |
+| Qualquer distribuição | `.AppImage`, Flatpak ou `.tar.gz` |
 
-The `.deb`, `.rpm`, Arch and Alpine packages set up controller access for you.
-With the AppImage, Flatpak or tarball, the app shows a **Set up access** button
-the first time; it asks for your password once.
+Os pacotes `.deb`, `.rpm`, Arch e Alpine já configuram o acesso ao controle.
+Com AppImage, Flatpak ou tarball, o app mostra um botão **Configurar acesso**
+na primeira vez e pede a senha uma única vez.
 
-## Command line
+## Linha de comando
 
 ```sh
-o8 list               # one line per controller
-o8 list --interfaces  # every HID interface (useful for bug reports)
+o8 list               # uma linha por controle
+o8 list --interfaces  # todas as interfaces HID (útil em relatos de erro)
 o8 battery
 ```
 
-Protocol diagnostics for the Ultimate 2 (read-only, nothing is written to the
-controller):
+Diagnóstico do protocolo do Ultimate 2 (somente leitura, nada é gravado no
+controle):
 
 ```sh
-o8 probe battery                  # raw reply to the vendor battery query
-o8 probe config --save u2.bin     # read the profiles and keep a copy
-o8 config show u2.bin             # decode a saved copy, no controller needed
+o8 probe battery                  # resposta bruta à consulta de bateria
+o8 probe config --save u2.bin     # lê os perfis e guarda uma cópia
+o8 config show u2.bin             # decodifica uma cópia salva, sem o controle
 ```
 
-In the app, open a file saved with `o8 probe config --save` (or start
-`open-8bitdo u2.bin`), then edit the name, button map, sticks, triggers and
-vibration of each of the 3 profiles, and save. It edits the file only; nothing is sent to the
-controller yet. The first save over a file keeps a `.bak` copy.
+No app, abra um arquivo salvo com `o8 probe config --save` (ou inicie
+`open-8bitdo u2.bin`) e edite nome, mapa de botões, analógicos, gatilhos e
+vibração de cada um dos 3 perfis; depois salve. O app edita só o arquivo:
+por enquanto nada é enviado ao controle. A primeira gravação sobre um arquivo
+cria uma cópia `.bak`.
 
-## Build from source
+## Compilar a partir do código
 
-Needs Rust (stable) plus the fontconfig and xkbcommon development files:
+Precisa de Rust (estável) e dos arquivos de desenvolvimento de fontconfig e xkbcommon:
 
-| Distro | Command |
+| Distribuição | Comando |
 |---|---|
 | Fedora | `sudo dnf install fontconfig-devel libxkbcommon-devel` |
 | Debian/Ubuntu | `sudo apt install libfontconfig-dev libxkbcommon-dev` |
 | Arch | `sudo pacman -S fontconfig libxkbcommon` |
 
-On immutable systems (Bluefin, Silverblue, Bazzite), build inside a toolbox.
+Em sistemas imutáveis (Bluefin, Silverblue, Bazzite), compile dentro de uma toolbox.
 
 ```sh
-make run        # debug build of the app
+make run        # build de desenvolvimento do app
 make test lint
-make packages   # .deb .rpm .pkg.tar.zst .apk in dist/ (uses nfpm or podman)
-make appimage   # needs appimagetool
+make packages   # .deb .rpm .pkg.tar.zst .apk em dist/ (usa nfpm ou podman)
+make appimage   # precisa do appimagetool
 make tarball
-make flatpak    # needs flatpak-builder and packaging/flatpak/cargo-sources.json
+make flatpak    # precisa do flatpak-builder e de packaging/flatpak/cargo-sources.json
 ```
 
-No usable OpenGL (VMs, remote sessions)? The app restarts itself with the CPU
-renderer; force it with `SLINT_BACKEND=winit-software open-8bitdo`.
+Sem OpenGL utilizável (máquinas virtuais, sessões remotas)? O app reinicia
+sozinho com o renderizador por CPU; para forçar:
+`SLINT_BACKEND=winit-software open-8bitdo`.
 
-## Layout
+## Estrutura
 
 ```
-crates/core       domain types and the Transport port (no I/O)
-crates/protocol   per-model HID commands, backed by documented captures
-crates/hid        hidraw adapter + kernel battery fallback
-crates/service    workflows shared by CLI and GUI
+crates/core       tipos de domínio e a porta Transport (sem E/S)
+crates/protocol   comandos HID por modelo, apoiados em capturas documentadas
+crates/hid        adaptador hidraw + bateria via kernel
+crates/service    fluxos compartilhados entre CLI e interface
 crates/cli        `o8`
-app/              Slint GUI (ui/*.slint)
-packaging/        udev rule, desktop entry, nfpm, AppImage, Flatpak, AUR
-docs/protocol/    protocol notes
+app/              interface gráfica em Slint (ui/*.slint)
+packaging/        regra udev, atalho, nfpm, AppImage, Flatpak, AUR
+docs/protocol/    notas do protocolo
 ```
 
-Dependencies point inward: `core` ← `protocol`/`hid` ← `service` ← `cli`/`app`.
+As dependências apontam para dentro: `core` ← `protocol`/`hid` ← `service` ← `cli`/`app`.
 
-## Legal
+## Pendências
 
-The protocol is studied for interoperability. This repository contains no
-code, images or firmware from 8BitDo; do not add any. "8BitDo" is a trademark
-of its owner and is used only to say which hardware this works with.
+A lista completa do que falta fazer está em [TODO.md](TODO.md).
 
-## License
+## Aviso legal
+
+O protocolo é estudado para interoperabilidade. Este repositório não contém
+código, imagens nem firmware da 8BitDo; não adicione nenhum. "8BitDo" é marca
+registrada de seu titular e é usada apenas para indicar com qual hardware o
+projeto funciona.
+
+## Licença
 
 GPL-3.0-or-later.

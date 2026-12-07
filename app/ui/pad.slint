@@ -4,6 +4,8 @@ export struct ButtonRow {
     index: int,
     // What the physical input does by default, and what it does now.
     default-name: string,
+    // Name printed on the controller when it is not the default function (L4, R4...).
+    tag: string,
     current: string,
     changed: bool,
     // One flag per entry of the choice list: is it part of the current function?
@@ -72,18 +74,18 @@ component Callout inherits Rectangle {
             padding-left: 6px;
             padding-right: 12px;
             spacing: 8px;
-            if !info.changed: Rectangle { width: 6px; }
-            if info.changed: VerticalLayout {
+            if !info.changed && info.tag == "": Rectangle { width: 6px; }
+            if info.changed || info.tag != "": VerticalLayout {
                 alignment: center;
                 Rectangle {
                     width: max(22px, phys.preferred-width + 12px);
                     height: 20px;
                     border-radius: 10px;
                     background: Theme.surface-3;
-                    phys := Text { text: info.default-name; font-size: 10px; font-weight: 700; color: Theme.dim; horizontal-alignment: center; vertical-alignment: center; }
+                    phys := Text { text: info.tag != "" ? info.tag : info.default-name; font-size: 10px; font-weight: 700; color: Theme.dim; horizontal-alignment: center; vertical-alignment: center; }
                 }
             }
-            if info.changed: Text { text: "→"; color: Theme.accent; font-size: 13px; vertical-alignment: center; }
+            if info.changed || info.tag != "": Text { text: "→"; color: Theme.accent; font-size: 13px; vertical-alignment: center; }
             Text {
                 text: info.current;
                 color: info.changed || selected ? Theme.text : #c3cad6;
@@ -255,7 +257,7 @@ component Body inherits Rectangle {
     if back: Rectangle {
         // back paddles with grooves
         for p in [
-            { x: (70px * Pad.u), y: (190px * Pad.u) }, { x: (118px * Pad.u), y: (150px * Pad.u) }, { x: (352px * Pad.u), y: (190px * Pad.u) }, { x: (304px * Pad.u), y: (150px * Pad.u) },
+            { x: (92px * Pad.u), y: (160px * Pad.u) }, { x: (330px * Pad.u), y: (160px * Pad.u) },
         ]: Rectangle {
             x: p.x; y: p.y; width: (38px * Pad.u); height: (80px * Pad.u); border-radius: (15px * Pad.u);
             background: @linear-gradient(180deg, #2b3038 0%, #121418 100%);
@@ -264,6 +266,14 @@ component Body inherits Rectangle {
             Rectangle { x: (12px * Pad.u); width: (14px * Pad.u); y: (26px * Pad.u); height: (2px * Pad.u); border-radius: (1px * Pad.u); background: #ffffff18; }
             Rectangle { x: (12px * Pad.u); width: (14px * Pad.u); y: (34px * Pad.u); height: (2px * Pad.u); border-radius: (1px * Pad.u); background: #ffffff18; }
             Rectangle { x: (12px * Pad.u); width: (14px * Pad.u); y: (42px * Pad.u); height: (2px * Pad.u); border-radius: (1px * Pad.u); background: #ffffff18; }
+        }
+        // L4 / R4: small extra bumpers beside the triggers
+        for q in [{ x: (155px * Pad.u), t: "L4" }, { x: (267px * Pad.u), t: "R4" }]: Rectangle {
+            x: q.x; y: (20px * Pad.u); width: (38px * Pad.u); height: (24px * Pad.u); border-radius: (6px * Pad.u);
+            background: light ? @linear-gradient(180deg, #f6f8fb 0%, #cfd6e0 100%) : @linear-gradient(180deg, #3a414d 0%, #1c2027 100%);
+            border-width: (1px * Pad.u); border-color: edge;
+            drop-shadow-blur: (5px * Pad.u); drop-shadow-offset-y: (2px * Pad.u); drop-shadow-color: #00000090;
+            Text { text: q.t; font-size: (11px * Pad.u); font-weight: 700; color: light ? #7b8596 : #8c95a5; width: parent.width; height: parent.height; horizontal-alignment: center; vertical-alignment: center; }
         }
         // battery cover and USB-C port
         Shape { fill: light ? #00000012 : #00000030; stroke: light ? #00000020 : #ffffff14; stroke-width: (1px * Pad.u);
@@ -320,12 +330,12 @@ export component PadView inherits Rectangle {
     if back: Rectangle {
         Callout { info: buttons[6]; left-side: true; row-y: 66px * sv; target-x: ox + 110px * k; target-y: oy - 5px * k; elbow-x: ox - 14px; selected: picking == 6; clicked => { root.pick(6); } }
         Callout { info: buttons[4]; left-side: true; row-y: 132px * sv; target-x: ox + 110px * k; target-y: oy + 20px * k; elbow-x: ox - 14px; selected: picking == 4; clicked => { root.pick(4); } }
-        Callout { info: buttons[18]; left-side: true; row-y: 264px * sv; target-x: ox + 89px * k; target-y: oy + 230px * k; elbow-x: ox - 14px; selected: picking == 18; clicked => { root.pick(18); } }
-        Callout { info: buttons[19]; left-side: true; row-y: 330px * sv; target-x: ox + 137px * k; target-y: oy + 200px * k; elbow-x: ox - 14px; selected: picking == 19; clicked => { root.pick(19); } }
+        Callout { info: buttons[18]; left-side: true; row-y: 198px * sv; target-x: ox + 174px * k; target-y: oy + 44px * k; elbow-x: ox - 14px; selected: picking == 18; clicked => { root.pick(18); } }
+        Callout { info: buttons[20]; left-side: true; row-y: 264px * sv; target-x: ox + 111px * k; target-y: oy + 205px * k; elbow-x: ox - 14px; selected: picking == 20; clicked => { root.pick(20); } }
         Callout { info: buttons[7]; left-side: false; row-y: 66px * sv; target-x: ox + 350px * k; target-y: oy - 5px * k; elbow-x: ox + 460px * k + 14px; selected: picking == 7; clicked => { root.pick(7); } }
         Callout { info: buttons[5]; left-side: false; row-y: 132px * sv; target-x: ox + 350px * k; target-y: oy + 20px * k; elbow-x: ox + 460px * k + 14px; selected: picking == 5; clicked => { root.pick(5); } }
-        Callout { info: buttons[20]; left-side: false; row-y: 264px * sv; target-x: ox + 371px * k; target-y: oy + 230px * k; elbow-x: ox + 460px * k + 14px; selected: picking == 20; clicked => { root.pick(20); } }
-        Callout { info: buttons[21]; left-side: false; row-y: 330px * sv; target-x: ox + 323px * k; target-y: oy + 200px * k; elbow-x: ox + 460px * k + 14px; selected: picking == 21; clicked => { root.pick(21); } }
+        Callout { info: buttons[19]; left-side: false; row-y: 198px * sv; target-x: ox + 286px * k; target-y: oy + 44px * k; elbow-x: ox + 460px * k + 14px; selected: picking == 19; clicked => { root.pick(19); } }
+        Callout { info: buttons[21]; left-side: false; row-y: 264px * sv; target-x: ox + 349px * k; target-y: oy + 205px * k; elbow-x: ox + 460px * k + 14px; selected: picking == 21; clicked => { root.pick(21); } }
     }
     }
 }
