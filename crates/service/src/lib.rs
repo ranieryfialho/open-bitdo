@@ -2,10 +2,23 @@
 //! workflows the CLI and the GUI both use. Front-ends never touch HID directly.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use o8_core::{BatteryStatus, Connection, DeviceInfo, Error, Model, Result};
 use o8_hid::HidBackend;
+pub use o8_protocol::ultimate2::config::{Verdict, WriteReport};
 pub use o8_protocol::ultimate2::image::{self as u2_image, ConfigImage};
+
+/// What to do to the stick ranges of a slot.
+pub enum SticksChange {
+    /// Set the given ranges (the other side stays as it is) and mark the section as customised.
+    Set {
+        left: Option<u2_image::Range8>,
+        right: Option<u2_image::Range8>,
+    },
+    /// Copy the record from another image (undo with a backup file).
+    FromImage(Box<ConfigImage>),
+}
 
 /// Where a battery reading came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -132,16 +145,21 @@ impl Manager {
             .collect())
     }
 
-    /// Reads the profiles from the first interface that answers. The vendor
-    /// channel (usage page 0xff00+) goes first, so the common case does not
-    /// wait for the timeouts of the standard HID interfaces. Read-only.
-    pub fn read_config(&mut self) -> Result<ConfigImage> {
+    /// Runs `f` on the first interface that answers the configuration query.
+    /// The vendor channel (usage page 0xff00+) goes first, so the common case
+    /// does not wait for the timeouts of the standard HID interfaces. `f` runs
+    /// once, on that interface only.
+    fn with_session<T>(
+        &mut self,
+        f: impl FnOnce(&mut o8_protocol::ultimate2::config::Session<'_>) -> Result<T>,
+    ) -> Result<T> {
         use o8_protocol::ultimate2::config::{Framing, Session};
         let mut devices = self.hid.list()?;
         // Stable sort: vendor-defined pages first, then the rest as listed.
         devices.sort_by_key(|d| d.usage_page < 0xff00);
         let mut tried = std::collections::BTreeSet::new();
         let mut last = Error::Disconnected;
+        let mut f = Some(f);
         for dev in devices {
             if !tried.insert(dev.path.clone()) {
                 continue;
@@ -151,17 +169,79 @@ impl Manager {
                 Ok("legacy") => Framing::Legacy,
                 _ => Framing::for_pid(dev.product_id),
             };
-            let result = self.hid.open(&dev).and_then(|mut t| {
-                let mut session = Session::new(&mut t, framing);
-                session.current_slot()?;
-                session.read_image()
-            });
-            match result {
-                Ok(image) => return Ok(image),
+            let mut transport = match self.hid.open(&dev) {
+                Ok(t) => t,
+                Err(e) => {
+                    last = e;
+                    continue;
+                }
+            };
+            let mut session = Session::new(&mut transport, framing);
+            match session.current_slot() {
+                Ok(_) => return (f.take().expect("runs once"))(&mut session),
                 Err(e) => last = e,
             }
         }
         Err(last)
+    }
+
+    /// Reads the profiles from the controller. Read-only.
+    pub fn read_config(&mut self) -> Result<ConfigImage> {
+        self.with_session(|s| s.read_image())
+    }
+
+    /// Changes the stick ranges of one slot on the controller, and nothing else.
+    ///
+    /// Order: read the image, work out the edit, call `confirm(before, edited)`
+    /// (return false to stop), save the whole image read before to `backup`
+    /// (refuses to overwrite a file), write only the sticks record, read
+    /// everything back and compare. A write that does not read back as sent is
+    /// undone. `Ok(None)`: nothing to change, or `confirm` said no.
+    pub fn write_sticks(
+        &mut self,
+        slot: usize,
+        change: SticksChange,
+        backup: &Path,
+        confirm: impl FnOnce(&ConfigImage, &ConfigImage) -> bool,
+    ) -> Result<Option<WriteReport>> {
+        use u2_image::{FLAG_ENABLED, RangePair, SLOTS, Section};
+        if slot >= SLOTS {
+            return Err(Error::Protocol(format!("slot {slot} does not exist")));
+        }
+        self.with_session(|session| {
+            let before = session.read_image()?;
+            let mut edited = before.clone();
+            let now = before.sticks(slot);
+            let wanted = match change {
+                SticksChange::Set { left, right } => RangePair {
+                    flag: FLAG_ENABLED,
+                    left: left.unwrap_or(now.left),
+                    right: right.unwrap_or(now.right),
+                },
+                SticksChange::FromImage(other) => other.sticks(slot),
+            };
+            edited.set_sticks(slot, wanted);
+            let range = Section::Sticks.range(slot);
+            if edited.as_bytes()[range.clone()] == before.as_bytes()[range] {
+                return Ok(None);
+            }
+            if !confirm(&before, &edited) {
+                return Ok(None);
+            }
+            if let Some(dir) = backup.parent() {
+                std::fs::create_dir_all(dir)?;
+            }
+            // create_new: an existing backup is never overwritten.
+            let mut file = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(backup)?;
+            std::io::Write::write_all(&mut file, before.as_bytes())?;
+            file.sync_all()?;
+            session
+                .write_section(&before, &edited, Section::Sticks, slot)
+                .map(Some)
+        })
     }
 
     /// Vendor protocol first (most precise), then the kernel's view.

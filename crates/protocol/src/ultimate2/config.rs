@@ -38,7 +38,7 @@ use std::time::{Duration, Instant};
 
 use o8_core::{Error, Result, Transport};
 
-use super::image::{ConfigImage, IMAGE_LEN, crc16};
+use super::image::{ConfigImage, IMAGE_LEN, Section, crc16};
 
 /// Output report ID of configuration commands.
 pub const OUT_REPORT_ID: u8 = 0x81;
@@ -246,6 +246,29 @@ impl Default for Timing {
     }
 }
 
+/// What [`Session::write_section`] found after writing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Verdict {
+    /// The written range reads back as sent. `outside_changes` lists bytes
+    /// elsewhere that differ from before (the firmware may update some).
+    Verified { outside_changes: Vec<usize> },
+    /// The range read back different; `restored` tells if the old bytes were put back.
+    Mismatch {
+        bad_offsets: Vec<usize>,
+        restored: bool,
+    },
+    /// The write itself failed; `restored` as above.
+    Failed { error: String, restored: bool },
+}
+
+/// Result of a verified section write.
+#[derive(Debug)]
+pub struct WriteReport {
+    pub verdict: Verdict,
+    /// The image read back after the write (None if the write failed).
+    pub after: Option<ConfigImage>,
+}
+
 /// A configuration session on one HID interface.
 pub struct Session<'t> {
     transport: &'t mut dyn Transport,
@@ -411,6 +434,69 @@ impl<'t> Session<'t> {
         Err(Error::Timeout)
     }
 
+    /// Writes one section record of `slot` and checks the result: reads the
+    /// whole image back and compares it with `edited` in the written range and
+    /// with `before` everywhere else. If the range does not match (or the write
+    /// fails), puts `before` back for that range and says whether that worked.
+    ///
+    /// Only the bytes of `section.range(slot)` are sent; the image CRC field is
+    /// left alone. Input reports are switched off during the write and back on
+    /// afterwards, as the official app does.
+    pub fn write_section(
+        &mut self,
+        before: &ConfigImage,
+        edited: &ConfigImage,
+        section: Section,
+        slot: usize,
+    ) -> Result<WriteReport> {
+        let range = section.range(slot);
+        self.set_input_reports(false)?;
+        let written = self.write_range(edited, range.clone());
+        let reports_back = self.set_input_reports(true);
+        if let Err(e) = written {
+            let restored = self.restore(before, &range);
+            return Ok(WriteReport {
+                verdict: Verdict::Failed {
+                    error: e.to_string(),
+                    restored,
+                },
+                after: None,
+            });
+        }
+        reports_back?;
+        let after = self.read_image()?;
+        let (a, b, e) = (after.as_bytes(), before.as_bytes(), edited.as_bytes());
+        let bad: Vec<usize> = range.clone().filter(|&i| a[i] != e[i]).collect();
+        let verdict = if bad.is_empty() {
+            Verdict::Verified {
+                outside_changes: (0..IMAGE_LEN)
+                    .filter(|i| !range.contains(i) && a[*i] != b[*i])
+                    .collect(),
+            }
+        } else {
+            let restored = self.restore(before, &range);
+            Verdict::Mismatch {
+                bad_offsets: bad,
+                restored,
+            }
+        };
+        Ok(WriteReport {
+            verdict,
+            after: Some(after),
+        })
+    }
+
+    /// Writes `before` back over `range` and reads it again to check.
+    fn restore(&mut self, before: &ConfigImage, range: &Range<usize>) -> bool {
+        let _ = self.set_input_reports(false);
+        let sent = self.write_range(before, range.clone()).is_ok();
+        let _ = self.set_input_reports(true);
+        sent && self
+            .read_image()
+            .map(|img| img.as_bytes()[range.clone()] == before.as_bytes()[range.clone()])
+            .unwrap_or(false)
+    }
+
     /// Turns the controller's input reports off or back on. The app turns
     /// them off before writing and on again afterwards.
     pub fn set_input_reports(&mut self, on: bool) -> Result<()> {
@@ -434,6 +520,8 @@ mod tests {
         noise: usize,
         saved: bool,
         reports_on: Option<bool>,
+        /// Number of upcoming WRITE commands whose first byte is stored flipped.
+        corrupt: usize,
     }
 
     impl FakePad {
@@ -449,6 +537,7 @@ mod tests {
                 noise: 0,
                 saved: false,
                 reports_on: None,
+                corrupt: 0,
             }
         }
 
@@ -487,7 +576,11 @@ mod tests {
                     self.reply(cmd::READ, &data, n as u16);
                 }
                 cmd::WRITE => {
-                    let p = payload.to_vec();
+                    let mut p = payload.to_vec();
+                    if self.corrupt > 0 {
+                        self.corrupt -= 1;
+                        p[0] ^= 0xff;
+                    }
                     self.image[off..off + p.len()].copy_from_slice(&p);
                     self.reply(cmd::WRITE, &[], p.len() as u16);
                 }
@@ -672,5 +765,83 @@ mod tests {
         assert_eq!(pad.reports_on, Some(false));
         let h = Header::decode(&pad.writes[0][2..18]);
         assert_eq!((h.offset, h.length, h.total), (0, 0x14, 0x14));
+    }
+
+    fn sticks_edit(pad: &FakePad) -> (ConfigImage, ConfigImage) {
+        let before = ConfigImage::from_bytes(&pad.image).unwrap();
+        let mut edited = before.clone();
+        edited.set_sticks(
+            1,
+            RangePair {
+                flag: FLAG_ENABLED,
+                left: Range8 { start: 5, end: 120 },
+                right: Range8 { start: 0, end: 100 },
+            },
+        );
+        (before, edited)
+    }
+
+    #[test]
+    fn write_section_verifies_and_touches_only_its_range() {
+        let mut pad = FakePad::new();
+        let (before, edited) = sticks_edit(&pad);
+        let report = Session::with_timing(&mut pad, Framing::Direct, fast())
+            .write_section(&before, &edited, Section::Sticks, 1)
+            .unwrap();
+        assert_eq!(
+            report.verdict,
+            Verdict::Verified {
+                outside_changes: vec![]
+            }
+        );
+        assert_eq!(&pad.image[..], edited.as_bytes());
+        assert!(pad.saved);
+        assert_eq!(pad.reports_on, Some(true), "input reports are back on");
+        // Every WRITE command stays inside the section's 8 bytes.
+        let range = Section::Sticks.range(1);
+        for w in pad.writes.iter().filter(|w| w[2] == cmd::WRITE as u8) {
+            let h = Header::decode(&w[2..18]);
+            assert!(range.contains(&(h.offset as usize)));
+            assert!(h.offset as usize + usize::from(h.length) <= range.end);
+        }
+    }
+
+    #[test]
+    fn write_section_restores_when_the_readback_differs() {
+        let mut pad = FakePad::new();
+        pad.corrupt = 1;
+        let (before, edited) = sticks_edit(&pad);
+        let report = Session::with_timing(&mut pad, Framing::Direct, fast())
+            .write_section(&before, &edited, Section::Sticks, 1)
+            .unwrap();
+        match report.verdict {
+            Verdict::Mismatch {
+                bad_offsets,
+                restored,
+            } => {
+                assert_eq!(bad_offsets.len(), 1);
+                assert!(restored);
+            }
+            other => panic!("expected a mismatch, got {other:?}"),
+        }
+        assert_eq!(&pad.image[..], before.as_bytes(), "old bytes are back");
+        assert_eq!(pad.reports_on, Some(true));
+    }
+
+    #[test]
+    fn write_section_reports_outside_changes() {
+        let mut pad = FakePad::new();
+        let (before, edited) = sticks_edit(&pad);
+        // The firmware touches a byte outside the range after saving.
+        pad.image[0x0c] ^= 1;
+        let report = Session::with_timing(&mut pad, Framing::Direct, fast())
+            .write_section(&before, &edited, Section::Sticks, 1)
+            .unwrap();
+        assert_eq!(
+            report.verdict,
+            Verdict::Verified {
+                outside_changes: vec![0x0c]
+            }
+        );
     }
 }

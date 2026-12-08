@@ -7,7 +7,7 @@ First target: the Ultimate 2. The owner writes in Portuguese.
 - **Pending work and its order: `TODO.md`.** Read it first and tick items off there.
 - Protocol notes: `docs/protocol/ultimate2.md`. Mark each fact Derived/Confirmed.
 - Never commit or redistribute anything from `ref/` or `refs/`.
-- Config writes stay out of the CLI until a read is confirmed on the real controller (TODO.md 2.3–2.5).
+- The only config write is `o8 write sticks` (backup first, one 8-byte record, read-back check, undo on mismatch). It is untested on the real controller until TODO.md 2.5 says so; other sections stay out of the CLI until it is confirmed.
 - Build and check with `make test lint`. On immutable Fedora, run it inside the `open-8bitdo-dev` toolbox.
 - Commit or push only when the owner asks.
 - Look at the UI without a screen grabber: `tools/ui-shot.sh out.png O8_PAGE=2 profile.bin` (needs a debug build). The window follows the layout of the official app (dark, tabs, drawn controller with leader lines), in Portuguese; keep new text in Portuguese.

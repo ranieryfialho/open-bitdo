@@ -3,7 +3,9 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use o8_core::ChargeState;
-use o8_service::{BatteryReport, BatterySource, ConfigImage, Manager, u2_image};
+use o8_service::{
+    BatteryReport, BatterySource, ConfigImage, Manager, SticksChange, Verdict, u2_image,
+};
 
 /// Manage 8BitDo controllers from the terminal.
 #[derive(Parser)]
@@ -28,6 +30,12 @@ enum Command {
         #[command(subcommand)]
         what: Probe,
     },
+    /// Write settings to the controller. Only the stick ranges so far; read
+    /// the safety notes in `o8 write sticks --help` first.
+    Write {
+        #[command(subcommand)]
+        what: WriteCmd,
+    },
     /// Work with saved configuration images (no controller needed).
     Config {
         #[command(subcommand)]
@@ -45,6 +53,79 @@ enum Probe {
         #[arg(long)]
         save: Option<PathBuf>,
     },
+}
+
+#[derive(Subcommand)]
+enum WriteCmd {
+    /// Change the stick ranges of one profile slot on the controller.
+    ///
+    /// Safety: the whole image is read first and saved to a backup file
+    /// (never overwritten); only the 8 bytes of the sticks record are sent;
+    /// the image is read back and compared, and the old bytes are put back if
+    /// it does not match. Undo later with `--from-file <backup>`.
+    /// First use on a real controller: this has only been tested against a
+    /// simulator. Ranges are 0..128 (the factory default).
+    Sticks {
+        /// Profile slot to change (0, 1 or 2).
+        #[arg(long)]
+        slot: usize,
+        /// Left stick range, e.g. 0..128 (start..end).
+        #[arg(long, value_parser = parse_range, conflicts_with = "from_file")]
+        left: Option<u2_image::Range8>,
+        /// Right stick range, e.g. 0..128.
+        #[arg(long, value_parser = parse_range, conflicts_with = "from_file")]
+        right: Option<u2_image::Range8>,
+        /// Copy the sticks of this slot from a saved image instead (undo).
+        #[arg(long)]
+        from_file: Option<PathBuf>,
+        /// Where to save the image read before writing.
+        /// Default: ~/.local/share/open-8bitdo/backups/antes-sticks-<slot>-<time>.bin
+        #[arg(long)]
+        backup: Option<PathBuf>,
+        /// Do not ask for confirmation.
+        #[arg(long)]
+        yes: bool,
+    },
+}
+
+/// `START..END`, both 0..=128 and START <= END.
+fn parse_range(text: &str) -> std::result::Result<u2_image::Range8, String> {
+    let (a, b) = text
+        .split_once("..")
+        .ok_or("use the form START..END, e.g. 0..128")?;
+    let num = |t: &str| {
+        t.trim()
+            .parse::<u8>()
+            .ok()
+            .filter(|v| *v <= 128)
+            .ok_or_else(|| format!("{t:?} is not a number from 0 to 128"))
+    };
+    let (start, end) = (num(a)?, num(b)?);
+    if start > end {
+        return Err("START must not be above END".into());
+    }
+    Ok(u2_image::Range8 { start, end })
+}
+
+fn describe_sticks(img: &ConfigImage, slot: usize) -> String {
+    let p = img.sticks(slot);
+    format!(
+        "flag {:#010x}  L {}..{}  R {}..{}",
+        p.flag, p.left.start, p.left.end, p.right.start, p.right.end
+    )
+}
+
+fn default_backup(slot: usize) -> Result<PathBuf> {
+    let base = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
+        .context("no HOME to put the backup in; pass --backup")?;
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    Ok(base
+        .join("open-8bitdo/backups")
+        .join(format!("antes-sticks-{slot}-{secs}.bin")))
 }
 
 #[derive(Subcommand)]
@@ -74,6 +155,99 @@ fn main() -> Result<()> {
     let mut manager = Manager::new()?;
     match cli.command {
         Command::Config { .. } => unreachable!("handled above"),
+        Command::Write {
+            what:
+                WriteCmd::Sticks {
+                    slot,
+                    left,
+                    right,
+                    from_file,
+                    backup,
+                    yes,
+                },
+        } => {
+            let change = match from_file {
+                Some(file) => {
+                    let bytes = std::fs::read(&file)
+                        .with_context(|| format!("reading {}", file.display()))?;
+                    let img = ConfigImage::from_bytes(&bytes).with_context(|| {
+                        format!("{} is not a configuration image", file.display())
+                    })?;
+                    SticksChange::FromImage(Box::new(img))
+                }
+                None if left.is_none() && right.is_none() => {
+                    bail!("give --left and/or --right, or --from-file")
+                }
+                None => SticksChange::Set { left, right },
+            };
+            let backup = match backup {
+                Some(p) => p,
+                None => default_backup(slot)?,
+            };
+            let mut asked = false;
+            let outcome = manager.write_sticks(slot, change, &backup, |before, edited| {
+                asked = true;
+                println!("Slot {slot}, sticks:");
+                println!("  now:    {}", describe_sticks(before, slot));
+                println!("  after:  {}", describe_sticks(edited, slot));
+                println!("Backup of the whole image: {}", backup.display());
+                if yes {
+                    return true;
+                }
+                use std::io::{BufRead, IsTerminal, Write};
+                if !std::io::stdin().is_terminal() {
+                    println!("Not a terminal and no --yes: nothing written.");
+                    return false;
+                }
+                print!("This writes to the controller. Type \"write\" to continue: ");
+                let _ = std::io::stdout().flush();
+                let mut line = String::new();
+                std::io::stdin().lock().read_line(&mut line).is_ok() && line.trim() == "write"
+            })?;
+            match outcome {
+                None if !asked => println!("Already like that: nothing to write."),
+                None => println!("Nothing written."),
+                Some(report) => match report.verdict {
+                    Verdict::Verified { outside_changes } => {
+                        println!("Written and read back: it matches.");
+                        if !outside_changes.is_empty() {
+                            println!(
+                                "Note: {} byte(s) elsewhere changed by themselves, first at {:#x}.",
+                                outside_changes.len(),
+                                outside_changes[0]
+                            );
+                        }
+                        println!(
+                            "To undo: o8 write sticks --slot {slot} --from-file {} --yes",
+                            backup.display()
+                        );
+                    }
+                    Verdict::Mismatch {
+                        bad_offsets,
+                        restored,
+                    } => bail!(
+                        "read-back differs at {} byte(s) (first {:#x}); old values {}. Backup: {}",
+                        bad_offsets.len(),
+                        bad_offsets[0],
+                        if restored {
+                            "put back"
+                        } else {
+                            "NOT confirmed back"
+                        },
+                        backup.display()
+                    ),
+                    Verdict::Failed { error, restored } => bail!(
+                        "write failed: {error}; old values {}. Backup: {}",
+                        if restored {
+                            "put back"
+                        } else {
+                            "NOT confirmed back"
+                        },
+                        backup.display()
+                    ),
+                },
+            }
+        }
         Command::Probe {
             what: Probe::Config { save },
         } => {
@@ -308,5 +482,21 @@ fn print_image(img: &ConfigImage) {
             h.speed,
             flag(s.flag)
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ranges_parse_and_are_checked() {
+        let r = parse_range("17..128").unwrap();
+        assert_eq!((r.start, r.end), (17, 128));
+        assert!(parse_range("0..129").is_err());
+        assert!(parse_range("90..10").is_err());
+        assert!(parse_range("-1..10").is_err());
+        assert!(parse_range("10").is_err());
+        assert!(parse_range("a..b").is_err());
     }
 }

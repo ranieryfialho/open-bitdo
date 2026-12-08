@@ -106,7 +106,9 @@ por USB, ou outro PC com Windows.
 - [ ] Atualize o documento do protocolo trocando "Derived, unverified" por "Confirmed" onde for o caso.
 
 ### 2.5 Gravar (só depois de 2.3 e 2.4)
-- [ ] Crie um comando de gravação no `o8`, começando por **uma seção só**
+- [x] Comando `o8 write sticks` criado (2026-12-07): `--slot N --left A..B --right A..B` ou `--from-file backup.bin` para desfazer. Faz backup, grava só os 8 bytes dos sticks, relê e compara, desfaz se divergir; pede confirmação (ou `--yes`). Testado no simulador e nos caminhos sem gravação no controle real.
+- [ ] **Primeira gravação real**: rode `o8 write sticks --slot 2 --left 0..120` (use um slot vazio, o 2 ou o 3, para não tocar no perfil em uso), confira com `o8 probe config`, e desfaça com `--from-file`. Anote em `docs/protocol/ultimate2.md` se o controle aceitou, se o CRC importou e se os bytes fora da faixa mudaram.
+- [ ] (original) Crie um comando de gravação no `o8`, começando por **uma seção só**
   (sugestão: sticks, que é pequena e fácil de desfazer). A biblioteca já tem
   `Session::write_range` e `ConfigImage::update_crc`.
 - [ ] Antes de gravar, faça sempre uma cópia (`probe config --save`). Depois de
