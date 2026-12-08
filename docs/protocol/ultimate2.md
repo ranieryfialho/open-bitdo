@@ -161,6 +161,7 @@ comparing it with a default array that depends on `gamepad_mode`:
 | mode 0 | A | B | X | Y | L1 R1 L2 R2 L3 R3 Select Start | Screenshot | Home | Up Down Left Right | 0 |
 | mode 1 | A | B | X | Y | (same) | Menu | Home | (same) | 0 |
 | other | B | A | Y | X | (same) | Menu | Home | (same) | 0 |
+| mode 3 | A | B | X | Y | (same) | Menu | Home | (same) | see below |
 
 Indices 18–21 are the four extra inputs. The UI fills them from its key slots
 27–30 (`readkey_map`), which are probably the back paddles and the extra
@@ -299,3 +300,40 @@ analysed yet.
    battery refresh) and write down timestamps.
 4. Save captures under `docs/protocol/captures/` (no personal data) and
    replay them in `o8-protocol` tests through a fake `Transport`.
+
+## Hardware confirmation (2026-12-07)
+
+**Confirmed** on a real Ultimate 2 Wireless over USB cable: VID 2dc8, **PID 0x310b**
+("8BitDo Ultimate 2 Wireless Controller for PC"). Interface 1 is the standard
+HID gamepad/keyboard/mouse; interface 2 is the vendor channel (usage page 0xff7a,
+input report 2 and output report 0x81, 63 bytes). Configuration read works on
+interface 2 with `Framing::Direct`; `Framing::Legacy` gets no reply. The image
+read twice is byte-identical. Slot 0 holds a profile name in UTF-16LE; slots 1
+and 2 are erased (all 0xff). The image header CRC field reads 0xffffffff.
+Battery query: no reply. Not yet tested: 2.4G receiver, Bluetooth.
+
+### Button table, confirmed (2026-12-07)
+
+Read with REA (`inspect-managed-members` on `8BitDo Ultimate Software V2.dll`,
+type `BasicAdvanceUIData`) and checked against a table read from the controller.
+
+- **Confirmed.** The constructor sets `KEY_A_MAP = 0x2000`, `KEY_B_MAP = 0x1000`,
+  `KEY_X_MAP = 0x10`, `KEY_Y_MAP = 0x20`. `readkey_map` fills the 22 UI slots in
+  order (types 11,12,13,14 = A,B,X,Y; 1..6 = L1 R1 L2 R2 L3 R3; 15,16 = Select,
+  Start; 18 = Home at slot 13; 7..10 = Up Down Left Right; 27..30 = P1..P4) and
+  looks each value up with `keyMapWith`, so a slot named A holds the bit of A.
+- **Confirmed.** `AutoR2AndHome` calls `changeKey` for every PID except an old
+  SN30 Pro HID: `KEY_R2_MAP = 0x8000` and `KEY_HOME_MAP = 0x20000` (the original
+  values are the other way round). On the Ultimate 2, bit 0x8000 is **R2** and
+  0x20000 is **Home**. `button::R2` and `button::HOME` use these values now.
+- `handleXBOXABXY_write_key` swaps A<->B and X<->Y, but only for macro key
+  records of PIDs Ultimate2_4, Ultimate_PC and UltimateBT. It does not touch
+  the button table.
+- The stored table of an Ultimate 2 in `gamepad_mode` 3 is the identity layout
+  (A B X Y L1 R1 L2 R2 L3 R3 Select Start Menu Home Up Down Left Right). The
+  `[B,A,Y,X]` default for other modes was Derived and is not in this code.
+- Slots 18 and 19 (P1, P2) hold R3 (0x4) and L3 (0x2) in the factory table; 20 and
+  21 hold 0. The identity values of P1..P4 are 0x2000000, 0x4000000, 0x200000,
+  0x40000000. Unknown whether R3/L3 here is a real default.
+- Evdev on the controller (USB, mode 3): bottom=SOUTH, right=EAST, left=BTN_X
+  (0x133), top=BTN_Y (0x134), hat for the d-pad, Z and RZ for the triggers.

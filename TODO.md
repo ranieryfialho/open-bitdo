@@ -8,6 +8,10 @@ Ultimate 2 e a forma de ler e gravar já estão no código, mas **nada foi testa
 no controle real**. Por isso o terminal só oferece comandos de leitura.
 
 **Lembretes rápidos**
+- [x] 2026-12-07: leitura de perfis **confirmada** no Ultimate 2 Wireless (USB, PID 0x310b, interface 2, `ff7a`, enquadramento Direct). Cópia em `~/open-8bitdo-backup/u2-original.bin`. `KNOWN_PIDS` já tem o 0x310b. Falta: bateria (sem resposta) e receptor/Bluetooth.
+- [ ] **Feedback ao vivo** (`app/src/live.rs`): agora acende pela posição física que o kernel informa (confirmado em 2026-12-07: baixo=SOUTH, direita=EAST, esquerda=WEST, cima=NORTH), sem usar a tabela de botões do perfil. Testar de novo com o controle. L4/R4/PL/PR e Menu não aparecem no evdev.
+- [x] Tabela de botões **explicada** com o REA (2026-12-07): Home e R2 usam bits trocados (`0x20000`=Home, `0x8000`=R2) e o padrão do modo 3 é A B X Y. Detalhes em `docs/protocol/ultimate2.md`. Falta saber se P1/P2 (posições 18/19) = R3/L3 é padrão de fábrica.
+- [ ] **Sincronização ao abrir** (feita, falta você testar): o app mostra `~/.local/share/open-8bitdo/ultima-leitura.bin` na hora e lê o controle em segundo plano (~1 s), com spinner. "Salvar" sobre esse arquivo grava em `meu-perfil.bin` (a leitura sobrescreve o cache). Sem controle, mostra o último perfil. Ideia futura: um cache por controle (vários controles).
 - [ ] Testar o app com o mouse: "Procurar…", "Combinar botões", vista Traseira (L4/R4/PL/PR), corpo claro/grafite.
 - [ ] Botões extras: a ordem 18=L4, 19=R4, 20=PL, 21=PR é suposição (item 2.4).
 - Regra: nada de gravar no controle pela CLI até a leitura ser confirmada no hardware (itens 2.3 a 2.5).
@@ -72,7 +76,7 @@ Claude vai se orientar por este arquivo e pelo `CLAUDE.md`.
   controle (precisa de captura) ou o comando 0x06.
 
 ### 2.3 Ler os perfis (sem gravar nada)
-- [ ] Rode:
+- [x] (feito em USB, ver topo) Rode:
   ```sh
   o8 probe config --save u2.bin
   o8 config show u2.bin
@@ -141,7 +145,8 @@ por USB, ou outro PC com Windows.
     traseiros (depende do item 2.4; hoje é pela ordem padrão);
   - confirmar a faixa da vibração (0 a 200% é suposição) e o que "início" e
     "fim" significam nos analógicos e gatilhos;
-  - botões "Ler do controle" e "Gravar no controle" (dependem de 2.3 e 2.5);
+  - [x] "Ler do controle" (tela inicial; guarda cópia em `~/.local/share/open-8bitdo/`). Falta testar com o mouse;
+  - "Gravar no controle" (depende de 2.4 e 2.5);
   - testar com o mouse a janela de "Procurar…" (só foi compilada; os prints não
     abrem janelas do sistema) e lembrar a escolha de corpo claro/grafite entre usos.
 - [ ] **Macros e temas**: ainda não foram analisados. Funções do app oficial:

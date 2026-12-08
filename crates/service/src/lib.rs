@@ -117,13 +117,51 @@ impl Manager {
             .into_iter()
             .map(|dev| {
                 let image = self.hid.open(&dev).and_then(|mut t| {
-                    let mut session = Session::new(&mut t, Framing::for_pid(dev.product_id));
+                    // Diagnostic override for unconfirmed PIDs (TODO 2.3).
+                    let framing = match std::env::var("O8_FRAMING").as_deref() {
+                        Ok("direct") => Framing::Direct,
+                        Ok("legacy") => Framing::Legacy,
+                        _ => Framing::for_pid(dev.product_id),
+                    };
+                    let mut session = Session::new(&mut t, framing);
                     session.current_slot()?;
                     session.read_image()
                 });
                 (dev, image)
             })
             .collect())
+    }
+
+    /// Reads the profiles from the first interface that answers. The vendor
+    /// channel (usage page 0xff00+) goes first, so the common case does not
+    /// wait for the timeouts of the standard HID interfaces. Read-only.
+    pub fn read_config(&mut self) -> Result<ConfigImage> {
+        use o8_protocol::ultimate2::config::{Framing, Session};
+        let mut devices = self.hid.list()?;
+        // Stable sort: vendor-defined pages first, then the rest as listed.
+        devices.sort_by_key(|d| d.usage_page < 0xff00);
+        let mut tried = std::collections::BTreeSet::new();
+        let mut last = Error::Disconnected;
+        for dev in devices {
+            if !tried.insert(dev.path.clone()) {
+                continue;
+            }
+            let framing = match std::env::var("O8_FRAMING").as_deref() {
+                Ok("direct") => Framing::Direct,
+                Ok("legacy") => Framing::Legacy,
+                _ => Framing::for_pid(dev.product_id),
+            };
+            let result = self.hid.open(&dev).and_then(|mut t| {
+                let mut session = Session::new(&mut t, framing);
+                session.current_slot()?;
+                session.read_image()
+            });
+            match result {
+                Ok(image) => return Ok(image),
+                Err(e) => last = e,
+            }
+        }
+        Err(last)
     }
 
     /// Vendor protocol first (most precise), then the kernel's view.

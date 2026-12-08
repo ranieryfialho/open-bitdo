@@ -9,7 +9,22 @@ use o8_service::u2_image::{self, ButtonMap, FLAG_ENABLED, Range8, RangePair, Rum
 use o8_service::{ConfigImage, u2_image::SLOTS};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
+use crate::live::Snapshot;
 use crate::{AppWindow, ButtonRow, SlotCard, SlotForm};
+
+/// Applies a live input snapshot: lights the physical buttons and moves the sticks.
+pub fn apply_live(ui: &AppWindow, snap: Snapshot) {
+    let lit: Vec<bool> = (0..u2_image::KEYS)
+        .map(|i| snap.rows >> i & 1 == 1)
+        .collect();
+    ui.set_live(ModelRc::new(VecModel::from(lit)));
+    ui.set_live_sticks(ModelRc::new(VecModel::from(vec![
+        snap.left.0,
+        snap.left.1,
+        snap.right.0,
+        snap.right.1,
+    ])));
+}
 
 /// What a button slot can be set to. Index 0 of the list shown in the UI.
 const CHOICES: &[(u32, &str)] = &[
@@ -354,6 +369,93 @@ fn save(path: &Path, img: &mut ConfigImage) -> Result<(), String> {
     std::fs::write(path, img.as_bytes()).map_err(|e| format!("{}: {e}", path.display()))
 }
 
+fn data_dir() -> Result<PathBuf, String> {
+    std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| Path::new(&h).join(".local/share")))
+        .map(|d| d.join("open-8bitdo"))
+        .ok_or_else(|| "Sem pasta de dados do usuário.".to_string())
+}
+
+/// Last profiles read from the controller. Opened at start-up so the app is
+/// useful before (or without) the controller answering.
+fn cache_path() -> Result<PathBuf, String> {
+    Ok(data_dir()?.join("ultima-leitura.bin"))
+}
+
+/// Where "Salvar" writes when the open file is the cache, so the next
+/// synchronisation cannot overwrite the user's edits.
+fn edits_path() -> Result<PathBuf, String> {
+    Ok(data_dir()?.join("meu-perfil.bin"))
+}
+
+/// Reads the profiles from the controller (read-only) into the cache file.
+fn read_from_controller() -> Result<PathBuf, String> {
+    use o8_core::Error;
+    let mut manager = o8_service::Manager::new().map_err(|e| e.to_string())?;
+    let image = manager.read_config().map_err(|e| match e {
+        Error::Disconnected => "Nenhum controle 8BitDo encontrado.".to_string(),
+        Error::Timeout => {
+            "O controle não respondeu à leitura. Conecte por cabo USB e tente de novo.".to_string()
+        }
+        other => other.to_string(),
+    })?;
+    let path = cache_path()?;
+    let dir = path.parent().ok_or("Sem pasta de dados do usuário.")?;
+    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    // Write then rename, so a crash never leaves a half-written cache.
+    let tmp = path.with_extension("bin.tmp");
+    std::fs::write(&tmp, image.as_bytes()).map_err(|e| format!("{}: {e}", tmp.display()))?;
+    std::fs::rename(&tmp, &path).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(path)
+}
+
+/// Shows the saved profiles right away (`use_cache`), then reads the
+/// controller in the background and refreshes them. Never writes to the controller.
+pub fn sync(ui: &AppWindow, use_cache: bool) {
+    if ui.get_loading() {
+        return;
+    }
+    if use_cache
+        && let Ok(path) = cache_path()
+        && path.exists()
+    {
+        let p = path.to_string_lossy().to_string();
+        ui.set_profile_path(p.clone().into());
+        ui.invoke_open_profile(p.into());
+    }
+    ui.set_loading(true);
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
+        let result = read_from_controller();
+        let _ = weak.upgrade_in_event_loop(move |ui| {
+            ui.set_loading(false);
+            let had_profile = ui.get_profile_loaded();
+            match result {
+                Ok(_) if ui.get_profile_dirty() => status(
+                    &ui,
+                    "Há edições não salvas: o perfil do controle não foi recarregado.",
+                    false,
+                ),
+                Ok(path) => {
+                    let page = ui.get_page();
+                    let p = path.to_string_lossy().to_string();
+                    ui.set_profile_path(p.clone().into());
+                    ui.invoke_open_profile(p.into());
+                    if had_profile {
+                        ui.set_page(page);
+                    }
+                    status(&ui, "Sincronizado com o controle.", false);
+                }
+                Err(e) if had_profile => {
+                    status(&ui, format!("{e} Mostrando o último perfil salvo."), false)
+                }
+                Err(e) => status(&ui, e, true),
+            }
+        });
+    });
+}
+
 pub fn init(ui: &AppWindow) {
     let st: Shared = Rc::default();
     ui.set_choices(ModelRc::new(VecModel::from(
@@ -381,6 +483,12 @@ pub fn init(ui: &AppWindow) {
                 ui.invoke_open_profile(p.into());
             });
         });
+    });
+    let weak_read = ui.as_weak();
+    ui.on_read_controller(move || {
+        if let Some(ui) = weak_read.upgrade() {
+            sync(&ui, false);
+        }
     });
     ui.on_open_profile(move |p| {
         let Some(ui) = weak.upgrade() else { return };
@@ -410,6 +518,11 @@ pub fn init(ui: &AppWindow) {
             st.path.clone().unwrap_or_default()
         } else {
             expand(p.trim())
+        };
+        // The cache is rewritten at every synchronisation: save edits elsewhere.
+        let path = match (cache_path(), edits_path()) {
+            (Ok(cache), Ok(edits)) if path == cache => edits,
+            _ => path,
         };
         let Some(img) = st.image.as_mut() else { return };
         match save(&path, img) {
@@ -506,6 +619,9 @@ pub fn open_from_args(ui: &AppWindow) {
     if let Some(arg) = std::env::args().nth(1) {
         ui.set_profile_path(arg.clone().into());
         ui.invoke_open_profile(arg.into());
+    } else {
+        // No file given: show the last saved profiles and sync with the controller.
+        sync(ui, true);
     }
 }
 

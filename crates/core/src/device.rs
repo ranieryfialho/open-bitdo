@@ -15,8 +15,10 @@ pub enum Model {
 
 impl Model {
     /// Product IDs confirmed on real hardware (`lsusb` / hidraw descriptors).
-    /// Empty on purpose until captures confirm them: see docs/protocol/ultimate2.md.
-    pub const KNOWN_PIDS: &'static [(u16, Model, Connection)] = &[];
+    /// See docs/protocol/ultimate2.md. 0x310b is the Ultimate 2 Wireless seen over
+    /// USB on 2026-12-07; wired vs. 2.4G dongle is not told apart yet.
+    pub const KNOWN_PIDS: &'static [(u16, Model, Connection)] =
+        &[(0x310b, Model::Ultimate2, Connection::Usb)];
 
     /// Product IDs from the official software's `VIDPID` table, not yet seen
     /// on Linux: they identify the model but stay `confirmed = false`.

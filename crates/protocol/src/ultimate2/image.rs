@@ -204,9 +204,12 @@ pub mod button {
     pub const B: u32 = 0x0000_1000;
     pub const A: u32 = 0x0000_2000;
     pub const L2: u32 = 0x0000_4000;
-    pub const HOME: u32 = 0x0000_8000;
+    // The official app swaps these two bits for every PID except an old SN30 Pro
+    // HID (`AutoR2AndHome` -> `changeKey`: KEY_R2_MAP = 0x8000, KEY_HOME_MAP =
+    // 0x20000). Confirmed on a stored Ultimate 2 table, 2026-12-07.
+    pub const HOME: u32 = 0x0002_0000;
     pub const MENU: u32 = 0x0001_0000;
-    pub const R2: u32 = 0x0002_0000;
+    pub const R2: u32 = 0x0000_8000;
     pub const SCREENSHOT: u32 = 0x0040_0000;
     pub const TURBO_SINGLE: u32 = 0x0080_0000;
     pub const TURBO_AUTO: u32 = 0x0100_0000;
@@ -295,7 +298,10 @@ pub fn default_keys(gamepad_mode: u16) -> [u32; KEYS] {
     use button::*;
     let (face, menu) = match gamepad_mode {
         0 => ([A, B, X, Y], SCREENSHOT),
-        1 => ([A, B, X, Y], MENU),
+        // Mode 3 is what the Ultimate 2 over USB reports; its stored table is
+        // the identity layout (confirmed 2026-12-07 and by `KEY_A_MAP`=0x2000 in
+        // the official app's constructor).
+        1 | 3 => ([A, B, X, Y], MENU),
         _ => ([B, A, Y, X], MENU),
     };
     [

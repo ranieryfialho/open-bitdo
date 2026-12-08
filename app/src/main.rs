@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod access;
+mod live;
 // Screenshot helper for development; not compiled into release builds.
 #[cfg(debug_assertions)]
 mod dev_snapshot;
@@ -26,6 +27,7 @@ fn main() -> Result<(), slint::PlatformError> {
 
     profile::init(&ui);
     profile::open_from_args(&ui);
+    live::start(ui.as_weak(), profile::apply_live);
 
     let weak = ui.as_weak();
     ui.on_refresh(move || refresh(weak.clone()));

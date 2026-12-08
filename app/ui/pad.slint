@@ -28,6 +28,8 @@ component Callout inherits Rectangle {
     in property <length> elbow-x;
     in property <bool> selected;
     in property <bool> centered: false;
+    // The physical button is being pressed right now.
+    in property <bool> live: false;
     in property <length> label-x: 0px;
     callback clicked();
 
@@ -41,7 +43,7 @@ component Callout inherits Rectangle {
         height: parent.height;
         viewbox-width: self.width / 1px;
         viewbox-height: self.height / 1px;
-        stroke: hot ? Theme.accent : info.changed ? Theme.accent.with-alpha(0.45) : #3a4250;
+        stroke: live ? Theme.ok : hot ? Theme.accent : info.changed ? Theme.accent.with-alpha(0.45) : #3a4250;
         stroke-width: hot ? 2px : 1.2px;
         commands: centered
             ? "M \{from-x / 1px} \{from-y / 1px} L \{target-x / 1px} \{target-y / 1px}"
@@ -51,15 +53,15 @@ component Callout inherits Rectangle {
     Rectangle {
         x: target-x - self.width / 2;
         y: target-y - self.height / 2;
-        width: hot ? 16px : 8px;
+        width: live ? 22px : hot ? 16px : 8px;
         height: self.width;
         border-radius: self.width / 2;
-        background: hot ? Theme.accent.with-alpha(0.35) : info.changed ? Theme.accent : #8792a5;
-        border-width: hot ? 2px : 0;
-        border-color: Theme.accent;
-        drop-shadow-blur: hot ? 14px : 0;
-        drop-shadow-color: Theme.accent;
-        animate width { duration: 120ms; }
+        background: live ? Theme.ok : hot ? Theme.accent.with-alpha(0.35) : info.changed ? Theme.accent : #8792a5;
+        border-width: live || hot ? 2px : 0;
+        border-color: live ? Theme.ok : Theme.accent;
+        drop-shadow-blur: live ? 22px : hot ? 14px : 0;
+        drop-shadow-color: live ? Theme.ok : Theme.accent;
+        animate width { duration: 80ms; }
     }
     chip := Rectangle {
         x: centered ? label-x : left-side ? 0px : root.width - chip-w;
@@ -67,9 +69,9 @@ component Callout inherits Rectangle {
         width: chip-w;
         height: 30px;
         border-radius: 15px;
-        background: selected ? Theme.accent.with-alpha(0.22) : ta.has-hover ? Theme.surface-3 : Theme.surface-2;
+        background: live ? Theme.ok.with-alpha(0.25) : selected ? Theme.accent.with-alpha(0.22) : ta.has-hover ? Theme.surface-3 : Theme.surface-2;
         border-width: 1px;
-        border-color: selected ? Theme.accent : info.changed ? Theme.accent.with-alpha(0.55) : Theme.border;
+        border-color: live ? Theme.ok : selected ? Theme.accent : info.changed ? Theme.accent.with-alpha(0.55) : Theme.border;
         HorizontalLayout {
             padding-left: 6px;
             padding-right: 12px;
@@ -145,16 +147,19 @@ component Face inherits Dot {
 component Stick inherits Rectangle {
     in property <length> cx;
     in property <length> cy;
+    // Live stick position, -1..1 on each axis.
+    in property <float> sx: 0;
+    in property <float> sy: 0;
     // recess in the shell
     Dot { cx: root.cx; cy: root.cy; r: (46px * Pad.u); background: @radial-gradient(circle, #07080a 60%, #1d2128 100%); border-width: (1px * Pad.u); border-color: #4a5260; }
     // skirt
     Dot { cx: root.cx; cy: root.cy; r: (37px * Pad.u); background: @radial-gradient(circle, #2b3039 0%, #16191e 100%);
         drop-shadow-blur: (10px * Pad.u); drop-shadow-offset-y: (4px * Pad.u); drop-shadow-color: #000000c0; }
     // grip ring
-    Dot { cx: root.cx; cy: root.cy; r: (31px * Pad.u); background: transparent; border-width: (3px * Pad.u); border-color: #0f1115; }
+    Dot { cx: root.cx + sx * (9px * Pad.u); cy: root.cy + sy * (9px * Pad.u); r: (31px * Pad.u); background: transparent; border-width: (3px * Pad.u); border-color: #0f1115; }
     // concave cap
-    Dot { cx: root.cx; cy: root.cy; r: (25px * Pad.u); background: @radial-gradient(circle, #15181d 0%, #232831 75%, #353b46 100%); }
-    Dot { cx: root.cx; cy: root.cy - (15px * Pad.u); r: (4px * Pad.u); background: #ffffff10; }
+    Dot { cx: root.cx + sx * (9px * Pad.u); cy: root.cy + sy * (9px * Pad.u); r: (25px * Pad.u); background: @radial-gradient(circle, #15181d 0%, #232831 75%, #353b46 100%); }
+    Dot { cx: root.cx + sx * (9px * Pad.u); cy: root.cy + sy * (9px * Pad.u) - (15px * Pad.u); r: (4px * Pad.u); background: #ffffff10; }
 }
 
 component Shape inherits Path {
@@ -168,6 +173,7 @@ component Shape inherits Path {
 component Body inherits Rectangle {
     in property <bool> back;
     in property <bool> light: false;
+    in property <[float]> sticks;
     property <color> edge: light ? #a3adbd : #5a6372;
     width: (460px * Pad.u);
     height: (300px * Pad.u);
@@ -217,8 +223,8 @@ component Body inherits Rectangle {
             stroke-width: (1px * Pad.u);
             commands: "M 170 66 C 190 58 270 58 290 66 C 300 70 300 150 290 162 C 270 172 190 172 170 162 C 160 150 160 70 170 66 Z";
         }
-        Stick { cx: (112px * Pad.u); cy: (105px * Pad.u); }
-        Stick { cx: (292px * Pad.u); cy: (182px * Pad.u); }
+        Stick { cx: (112px * Pad.u); cy: (105px * Pad.u); sx: sticks[0]; sy: sticks[1]; }
+        Stick { cx: (292px * Pad.u); cy: (182px * Pad.u); sx: sticks[2]; sy: sticks[3]; }
         // d-pad recess, cross, arrows
         Dot { cx: (178px * Pad.u); cy: (182px * Pad.u); r: (48px * Pad.u); background: @radial-gradient(circle, #14171c 55%, #262b33 100%); border-width: (1px * Pad.u); border-color: #4a5260; }
         Shape {
@@ -286,6 +292,8 @@ export component PadView inherits Rectangle {
     in property <bool> back;
     in property <bool> light: false;
     in property <[ButtonRow]> buttons;
+    in property <[bool]> live;
+    in property <[float]> sticks;
     in property <int> picking: -1;
     callback pick(int);
 
@@ -306,36 +314,36 @@ export component PadView inherits Rectangle {
     property <length> ox: (self.width - 460px * k) / 2;
     property <length> oy: 74px * sv;
 
-    Body { x: ox; y: oy; back: root.back; light: root.light; }
+    Body { x: ox; y: oy; back: root.back; light: root.light; sticks: root.sticks; }
 
     if !back: Rectangle {
         // left column
-        Callout { info: buttons[10]; left-side: true; row-y: 66px * sv; target-x: ox + 187px * k; target-y: oy + 92px * k; elbow-x: ox - 14px; selected: picking == 10; clicked => { root.pick(10); } }
-        Callout { info: buttons[8]; left-side: true; row-y: 132px * sv; target-x: ox + 112px * k; target-y: oy + 105px * k; elbow-x: ox - 14px; selected: picking == 8; clicked => { root.pick(8); } }
-        Callout { info: buttons[14]; left-side: true; row-y: 198px * sv; target-x: ox + 178px * k; target-y: oy + 160px * k; elbow-x: ox - 14px; selected: picking == 14; clicked => { root.pick(14); } }
-        Callout { info: buttons[16]; left-side: true; row-y: 264px * sv; target-x: ox + 156px * k; target-y: oy + 182px * k; elbow-x: ox - 14px; selected: picking == 16; clicked => { root.pick(16); } }
-        Callout { info: buttons[17]; left-side: true; row-y: 330px * sv; target-x: ox + 200px * k; target-y: oy + 182px * k; elbow-x: ox - 14px; selected: picking == 17; clicked => { root.pick(17); } }
-        Callout { info: buttons[15]; left-side: true; row-y: 396px * sv; target-x: ox + 178px * k; target-y: oy + 204px * k; elbow-x: ox - 14px; selected: picking == 15; clicked => { root.pick(15); } }
+        Callout { info: buttons[10]; live: root.live[10]; left-side: true; row-y: 66px * sv; target-x: ox + 187px * k; target-y: oy + 92px * k; elbow-x: ox - 14px; selected: picking == 10; clicked => { root.pick(10); } }
+        Callout { info: buttons[8]; live: root.live[8]; left-side: true; row-y: 132px * sv; target-x: ox + 112px * k; target-y: oy + 105px * k; elbow-x: ox - 14px; selected: picking == 8; clicked => { root.pick(8); } }
+        Callout { info: buttons[14]; live: root.live[14]; left-side: true; row-y: 198px * sv; target-x: ox + 178px * k; target-y: oy + 160px * k; elbow-x: ox - 14px; selected: picking == 14; clicked => { root.pick(14); } }
+        Callout { info: buttons[16]; live: root.live[16]; left-side: true; row-y: 264px * sv; target-x: ox + 156px * k; target-y: oy + 182px * k; elbow-x: ox - 14px; selected: picking == 16; clicked => { root.pick(16); } }
+        Callout { info: buttons[17]; live: root.live[17]; left-side: true; row-y: 330px * sv; target-x: ox + 200px * k; target-y: oy + 182px * k; elbow-x: ox - 14px; selected: picking == 17; clicked => { root.pick(17); } }
+        Callout { info: buttons[15]; live: root.live[15]; left-side: true; row-y: 396px * sv; target-x: ox + 178px * k; target-y: oy + 204px * k; elbow-x: ox - 14px; selected: picking == 15; clicked => { root.pick(15); } }
         // right column
-        Callout { info: buttons[11]; left-side: false; row-y: 66px * sv; target-x: ox + 273px * k; target-y: oy + 92px * k; elbow-x: ox + 460px * k + 14px; selected: picking == 11; clicked => { root.pick(11); } }
-        Callout { info: buttons[3]; left-side: false; row-y: 132px * sv; target-x: ox + 369px * k; target-y: oy + 62px * k; elbow-x: ox + 460px * k + 14px; selected: picking == 3; clicked => { root.pick(3); } }
-        Callout { info: buttons[1]; left-side: false; row-y: 198px * sv; target-x: ox + 403px * k; target-y: oy + 102px * k; elbow-x: ox + 460px * k + 14px; selected: picking == 1; clicked => { root.pick(1); } }
-        Callout { info: buttons[2]; left-side: false; row-y: 264px * sv; target-x: ox + 333px * k; target-y: oy + 116px * k; elbow-x: ox + 460px * k + 14px; selected: picking == 2; clicked => { root.pick(2); } }
-        Callout { info: buttons[0]; left-side: false; row-y: 330px * sv; target-x: ox + 369px * k; target-y: oy + 142px * k; elbow-x: ox + 460px * k + 14px; selected: picking == 0; clicked => { root.pick(0); } }
-        Callout { info: buttons[9]; left-side: false; row-y: 396px * sv; target-x: ox + 292px * k; target-y: oy + 182px * k; elbow-x: ox + 460px * k + 14px; selected: picking == 9; clicked => { root.pick(9); } }
+        Callout { info: buttons[11]; live: root.live[11]; left-side: false; row-y: 66px * sv; target-x: ox + 273px * k; target-y: oy + 92px * k; elbow-x: ox + 460px * k + 14px; selected: picking == 11; clicked => { root.pick(11); } }
+        Callout { info: buttons[3]; live: root.live[3]; left-side: false; row-y: 132px * sv; target-x: ox + 369px * k; target-y: oy + 62px * k; elbow-x: ox + 460px * k + 14px; selected: picking == 3; clicked => { root.pick(3); } }
+        Callout { info: buttons[1]; live: root.live[1]; left-side: false; row-y: 198px * sv; target-x: ox + 403px * k; target-y: oy + 102px * k; elbow-x: ox + 460px * k + 14px; selected: picking == 1; clicked => { root.pick(1); } }
+        Callout { info: buttons[2]; live: root.live[2]; left-side: false; row-y: 264px * sv; target-x: ox + 333px * k; target-y: oy + 116px * k; elbow-x: ox + 460px * k + 14px; selected: picking == 2; clicked => { root.pick(2); } }
+        Callout { info: buttons[0]; live: root.live[0]; left-side: false; row-y: 330px * sv; target-x: ox + 369px * k; target-y: oy + 142px * k; elbow-x: ox + 460px * k + 14px; selected: picking == 0; clicked => { root.pick(0); } }
+        Callout { info: buttons[9]; live: root.live[9]; left-side: false; row-y: 396px * sv; target-x: ox + 292px * k; target-y: oy + 182px * k; elbow-x: ox + 460px * k + 14px; selected: picking == 9; clicked => { root.pick(9); } }
         // Home above the pad, Captura below it
-        Callout { info: buttons[13]; centered: true; label-x: ox + 230px * k - 69px; row-y: 22px * sv; target-x: ox + 230px * k; target-y: oy + 71px * k; left-side: true; elbow-x: 0px; selected: picking == 13; clicked => { root.pick(13); } }
-        Callout { info: buttons[12]; centered: true; label-x: ox + 230px * k - 69px; row-y: 458px * sv; target-x: ox + 230px * k; target-y: oy + 151px * k; left-side: true; elbow-x: 0px; selected: picking == 12; clicked => { root.pick(12); } }
+        Callout { info: buttons[13]; live: root.live[13]; centered: true; label-x: ox + 230px * k - 69px; row-y: 22px * sv; target-x: ox + 230px * k; target-y: oy + 71px * k; left-side: true; elbow-x: 0px; selected: picking == 13; clicked => { root.pick(13); } }
+        Callout { info: buttons[12]; live: root.live[12]; centered: true; label-x: ox + 230px * k - 69px; row-y: 458px * sv; target-x: ox + 230px * k; target-y: oy + 151px * k; left-side: true; elbow-x: 0px; selected: picking == 12; clicked => { root.pick(12); } }
     }
     if back: Rectangle {
-        Callout { info: buttons[6]; left-side: true; row-y: 66px * sv; target-x: ox + 110px * k; target-y: oy - 5px * k; elbow-x: ox - 14px; selected: picking == 6; clicked => { root.pick(6); } }
-        Callout { info: buttons[4]; left-side: true; row-y: 132px * sv; target-x: ox + 110px * k; target-y: oy + 20px * k; elbow-x: ox - 14px; selected: picking == 4; clicked => { root.pick(4); } }
-        Callout { info: buttons[18]; left-side: true; row-y: 198px * sv; target-x: ox + 174px * k; target-y: oy + 44px * k; elbow-x: ox - 14px; selected: picking == 18; clicked => { root.pick(18); } }
-        Callout { info: buttons[20]; left-side: true; row-y: 264px * sv; target-x: ox + 111px * k; target-y: oy + 205px * k; elbow-x: ox - 14px; selected: picking == 20; clicked => { root.pick(20); } }
-        Callout { info: buttons[7]; left-side: false; row-y: 66px * sv; target-x: ox + 350px * k; target-y: oy - 5px * k; elbow-x: ox + 460px * k + 14px; selected: picking == 7; clicked => { root.pick(7); } }
-        Callout { info: buttons[5]; left-side: false; row-y: 132px * sv; target-x: ox + 350px * k; target-y: oy + 20px * k; elbow-x: ox + 460px * k + 14px; selected: picking == 5; clicked => { root.pick(5); } }
-        Callout { info: buttons[19]; left-side: false; row-y: 198px * sv; target-x: ox + 286px * k; target-y: oy + 44px * k; elbow-x: ox + 460px * k + 14px; selected: picking == 19; clicked => { root.pick(19); } }
-        Callout { info: buttons[21]; left-side: false; row-y: 264px * sv; target-x: ox + 349px * k; target-y: oy + 205px * k; elbow-x: ox + 460px * k + 14px; selected: picking == 21; clicked => { root.pick(21); } }
+        Callout { info: buttons[6]; live: root.live[6]; left-side: true; row-y: 66px * sv; target-x: ox + 110px * k; target-y: oy - 5px * k; elbow-x: ox - 14px; selected: picking == 6; clicked => { root.pick(6); } }
+        Callout { info: buttons[4]; live: root.live[4]; left-side: true; row-y: 132px * sv; target-x: ox + 110px * k; target-y: oy + 20px * k; elbow-x: ox - 14px; selected: picking == 4; clicked => { root.pick(4); } }
+        Callout { info: buttons[18]; live: root.live[18]; left-side: true; row-y: 198px * sv; target-x: ox + 174px * k; target-y: oy + 44px * k; elbow-x: ox - 14px; selected: picking == 18; clicked => { root.pick(18); } }
+        Callout { info: buttons[20]; live: root.live[20]; left-side: true; row-y: 264px * sv; target-x: ox + 111px * k; target-y: oy + 205px * k; elbow-x: ox - 14px; selected: picking == 20; clicked => { root.pick(20); } }
+        Callout { info: buttons[7]; live: root.live[7]; left-side: false; row-y: 66px * sv; target-x: ox + 350px * k; target-y: oy - 5px * k; elbow-x: ox + 460px * k + 14px; selected: picking == 7; clicked => { root.pick(7); } }
+        Callout { info: buttons[5]; live: root.live[5]; left-side: false; row-y: 132px * sv; target-x: ox + 350px * k; target-y: oy + 20px * k; elbow-x: ox + 460px * k + 14px; selected: picking == 5; clicked => { root.pick(5); } }
+        Callout { info: buttons[19]; live: root.live[19]; left-side: false; row-y: 198px * sv; target-x: ox + 286px * k; target-y: oy + 44px * k; elbow-x: ox + 460px * k + 14px; selected: picking == 19; clicked => { root.pick(19); } }
+        Callout { info: buttons[21]; live: root.live[21]; left-side: false; row-y: 264px * sv; target-x: ox + 349px * k; target-y: oy + 205px * k; elbow-x: ox + 460px * k + 14px; selected: picking == 21; clicked => { root.pick(21); } }
     }
     }
 }

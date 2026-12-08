@@ -162,3 +162,34 @@ export component RangeSlider inherits Rectangle {
         moved => { if self.pressed { apply(at()); } }
     }
 }
+
+// A ring with a 270 degree arc that turns while it is shown.
+export component Spinner inherits Rectangle {
+    in property <length> size: 22px;
+    in property <color> ink: Theme.accent;
+    property <float> t: 0;
+    property <angle> a0: t * 360deg;
+    property <angle> a1: a0 + 270deg;
+    property <length> r: size / 2 - 2px;
+    width: size;
+    height: size;
+    // Looping animation: t goes 0 -> 1 over and over, and a0 follows it.
+    animate t { duration: 900ms; iteration-count: -1; easing: linear; }
+    init => { t = 1; }
+    Rectangle {
+        border-radius: size / 2;
+        border-width: 2.5px;
+        border-color: ink.with-alpha(0.18);
+    }
+    Path {
+        width: size;
+        height: size;
+        viewbox-width: size / 1px;
+        viewbox-height: size / 1px;
+        fill: transparent;
+        stroke: ink;
+        stroke-width: 2.5px;
+        stroke-line-cap: round;
+        commands: "M \{(size / 2 + r * cos(a0)) / 1px} \{(size / 2 + r * sin(a0)) / 1px} A \{r / 1px} \{r / 1px} 0 1 1 \{(size / 2 + r * cos(a1)) / 1px} \{(size / 2 + r * sin(a1)) / 1px}";
+    }
+}

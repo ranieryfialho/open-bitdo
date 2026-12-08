@@ -6,7 +6,7 @@ First target: the Ultimate 2. The owner writes in Portuguese.
 
 - **Pending work and its order: `TODO.md`.** Read it first and tick items off there.
 - Protocol notes: `docs/protocol/ultimate2.md`. Mark each fact Derived/Confirmed.
-- Never commit or redistribute anything from `ref/` (binaries, images, firmware, disassembly).
+- Never commit or redistribute anything from `ref/` or `refs/`.
 - Config writes stay out of the CLI until a read is confirmed on the real controller (TODO.md 2.3–2.5).
 - Build and check with `make test lint`. On immutable Fedora, run it inside the `open-8bitdo-dev` toolbox.
 - Commit or push only when the owner asks.

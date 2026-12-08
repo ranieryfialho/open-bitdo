@@ -1,7 +1,7 @@
 import { ScrollView, Palette } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Icon } from "icons.slint";
-import { PrimaryButton, GhostButton, TextField, Card, Pill } from "widgets.slint";
+import { PrimaryButton, GhostButton, TextField, Card, Pill, Spinner } from "widgets.slint";
 import { PadView, ButtonRow } from "pad.slint";
 import { SlotForm, SlotCard, RangesPage, VibrationPage, InfoPage, WelcomePage } from "profile.slint";
 
@@ -152,6 +152,8 @@ component ChoiceChip inherits Rectangle {
 export component AppWindow inherits Window {
     in property <[ControllerRow]> controllers;
     in property <bool> busy;
+    // Reading the profiles from the controller.
+    in property <bool> loading;
     in property <bool> needs-permission;
     in property <string> error;
     callback refresh();
@@ -169,6 +171,9 @@ export component AppWindow inherits Window {
     in property <int> profile-active-slot;
     in-out property <SlotForm> form;
     in property <[ButtonRow]> buttons;
+    // Live input: one flag per physical button, and the stick positions (LX, LY, RX, RY).
+    in property <[bool]> live;
+    in property <[float]> live-sticks;
     in property <[SlotCard]> cards;
     in property <[string]> choices;
     in-out property <int> picking: -1;
@@ -176,6 +181,7 @@ export component AppWindow inherits Window {
     in-out property <bool> light-body: false;
     callback open-profile(string);
     callback browse-profile();
+    callback read-controller();
     callback save-profile(string);
     callback select-slot(int);
     callback form-changed(string);
@@ -245,6 +251,11 @@ export component AppWindow inherits Window {
                                 color: controllers.length > 0 ? Theme.text : Theme.dim;
                                 font-size: 13px; font-weight: 600; overflow: elide; horizontal-stretch: 1;
                             }
+                        }
+                        if loading: HorizontalLayout {
+                            spacing: 8px;
+                            Spinner { size: 14px; }
+                            Text { text: @tr("Lendo os perfis do controle…"); color: Theme.dim; font-size: 11px; vertical-alignment: center; }
                         }
                         if controllers.length > 0: HorizontalLayout {
                             spacing: 8px;
@@ -381,6 +392,7 @@ export component AppWindow inherits Window {
                 status-error: root.profile-error;
                 open-file(p) => { root.open-profile(p); }
                 browse => { root.browse-profile(); }
+                read-controller => { root.read-controller(); }
             }
 
             if page >= 2 && !profile-loaded: VerticalLayout {
@@ -419,10 +431,13 @@ export component AppWindow inherits Window {
                         back: root.back-view;
                         light: root.light-body;
                         buttons: root.buttons;
+                        live: root.live;
+                        sticks: root.live-sticks;
                         picking: root.picking;
                         pick(i) => { root.picking = root.picking == i ? -1 : i; }
                     }
                 }
+                Text { text: @tr("Aperte os botões e mexa nos analógicos do controle: o botão correspondente acende em verde."); color: Theme.dim; font-size: 12px; horizontal-alignment: center; }
                 if profile-status != "": Text { text: profile-status; color: profile-error ? Theme.danger : Theme.faint; font-size: 12px; }
             }
 
@@ -569,6 +584,38 @@ export component AppWindow inherits Window {
                     spacing: 10px;
                     GhostButton { text: @tr("Restaurar padrão"); horizontal-stretch: 1; clicked => { root.reset-button(root.picking); } }
                     PrimaryButton { text: @tr("Concluir"); horizontal-stretch: 1; clicked => { root.picking = -1; } }
+                }
+            }
+        }
+    }
+
+    // Nothing to show yet: cover the window while the controller is read.
+    if loading && !profile-loaded: Rectangle {
+        x: 0; y: 0;
+        width: root.width;
+        height: root.height;
+        background: Theme.bg.with-alpha(0.88);
+        TouchArea { }
+        VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 320px;
+                    height: 150px;
+                    border-radius: 18px;
+                    background: Theme.surface;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    drop-shadow-blur: 30px;
+                    drop-shadow-color: #00000080;
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 14px;
+                        HorizontalLayout { alignment: center; Spinner { size: 44px; } }
+                        Text { text: @tr("Lendo o controle…"); color: Theme.text; font-size: 16px; font-weight: 700; horizontal-alignment: center; }
+                        Text { text: @tr("Buscando os perfis gravados nele."); color: Theme.dim; font-size: 12px; horizontal-alignment: center; }
+                    }
                 }
             }
         }

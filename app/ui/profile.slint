@@ -235,6 +235,7 @@ export component WelcomePage inherits VerticalLayout {
     in property <bool> status-error;
     callback open-file(string);
     callback browse();
+    callback read-controller();
     alignment: center;
     HorizontalLayout {
         alignment: center;
@@ -252,7 +253,7 @@ export component WelcomePage inherits VerticalLayout {
             }
             Text { text: @tr("Abra um perfil para começar"); font-size: 24px; font-weight: 700; color: Theme.text; horizontal-alignment: center; }
             Text {
-                text: @tr("Leia a configuração do controle com “o8 probe config --save u2.bin” e abra o arquivo aqui. Nada é gravado no controle por enquanto.");
+                text: @tr("Leia a configuração direto do controle (cabo USB) ou abra um arquivo .bin salvo. Nada é gravado no controle por enquanto.");
                 color: Theme.dim; wrap: word-wrap; horizontal-alignment: center;
             }
             HorizontalLayout {
@@ -265,6 +266,10 @@ export component WelcomePage inherits VerticalLayout {
                 }
                 GhostButton { text: @tr("Procurar…"); width: 110px; clicked => { root.browse(); } }
                 PrimaryButton { text: @tr("Abrir"); icon: 9; clicked => { root.open-file(root.path); } }
+            }
+            HorizontalLayout {
+                alignment: center;
+                GhostButton { text: @tr("Ler do controle"); width: 160px; clicked => { root.read-controller(); } }
             }
             if status != "": Text { text: status; color: status-error ? Theme.danger : Theme.dim; font-size: 12px; wrap: word-wrap; horizontal-alignment: center; }
         }

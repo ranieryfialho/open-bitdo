@@ -88,7 +88,8 @@ impl Framing {
         // Product IDs that skip the length byte (send helper at 0x1040d290).
         // The CRC list (0x10408bd0) is a superset of this one; using the
         // intersection keeps "no length byte" and "CRC" together.
-        const DIRECT: &[u16] = &[0x6009, 0x2028, 0x6012, 0x600f, 0x600b, 0x2062];
+        // 0x310b: Ultimate 2 Wireless (USB), Direct confirmed on hardware 2026-12-07.
+        const DIRECT: &[u16] = &[0x6009, 0x2028, 0x6012, 0x600f, 0x600b, 0x2062, 0x310b];
         if DIRECT.contains(&product_id) {
             Framing::Direct
         } else {
@@ -564,6 +565,7 @@ mod tests {
     fn framing_by_pid() {
         assert_eq!(Framing::for_pid(0x6012), Framing::Direct);
         assert_eq!(Framing::for_pid(0x6013), Framing::Legacy);
+        assert_eq!(Framing::for_pid(0x310b), Framing::Direct);
     }
 
     #[test]
