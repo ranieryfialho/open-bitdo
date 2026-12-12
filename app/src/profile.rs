@@ -158,6 +158,19 @@ impl Kind {
 
 const LIGHT_KINDS: [Kind; 3] = [Kind::LightDynamic, Kind::LightHotwheel, Kind::LightSingle];
 
+/// Every record the app writes by itself.
+const KINDS: [Kind; 9] = [
+    Kind::Sticks,
+    Kind::Triggers,
+    Kind::Buttons,
+    Kind::Vibration,
+    Kind::Name,
+    Kind::LightDynamic,
+    Kind::LightHotwheel,
+    Kind::LightSingle,
+    Kind::Motion,
+];
+
 /// Light colours are stored as 0x00RRGGBB.
 fn to_color(v: u32) -> slint::Color {
     let [_, r, g, b] = v.to_be_bytes();
@@ -704,9 +717,24 @@ fn write_job(job: Job, wanted: ConfigImage) -> Written {
     }
 }
 
-/// Equal apart from the CRC field, which a section write leaves alone.
-fn same_settings(a: &ConfigImage, b: &ConfigImage) -> bool {
-    a.as_bytes()[..0x0c] == b.as_bytes()[..0x0c] && a.as_bytes()[0x10..] == b.as_bytes()[0x10..]
+/// Some record of `img` still has to reach the controller. Bytes the app does
+/// not write (the profile in use, macros) do not count: the controller changes
+/// them on its own.
+fn pending(img: &ConfigImage, controller: &ConfigImage) -> bool {
+    KINDS
+        .into_iter()
+        .any(|kind| (0..SLOTS).any(|slot| !same_record(img, controller, kind, slot)))
+}
+
+/// Brings the "unsaved changes" warning up to date on the controller's own
+/// profile. An edit that changes nothing, or is written, leaves no warning.
+/// On another file the warning stays until the file is saved.
+fn refresh_dirty(ui: &AppWindow, st: &State) {
+    if is_linked(st)
+        && let (Some(img), Some(controller)) = (&st.image, &st.controller)
+    {
+        ui.set_profile_dirty(pending(img, controller));
+    }
 }
 
 fn same_record(a: &ConfigImage, b: &ConfigImage, kind: Kind, slot: usize) -> bool {
@@ -790,6 +818,7 @@ fn init_writing(ui: &AppWindow, st: &Shared) {
         }
         status(&ui, "", false);
         start_next(&ui, &mut st, &out);
+        refresh_dirty(&ui, &st);
     });
 
     let (weak, s, out) = (ui.as_weak(), st.clone(), outcome.clone());
@@ -817,6 +846,7 @@ fn init_writing(ui: &AppWindow, st: &Shared) {
         }
         show_slot(&ui, &st);
         start_next(&ui, &mut st, &out);
+        refresh_dirty(&ui, &st);
     });
 
     let (weak, s, out) = (ui.as_weak(), st.clone(), outcome.clone());
@@ -847,9 +877,7 @@ fn init_writing(ui: &AppWindow, st: &Shared) {
                 status(&ui, message, true);
             }
         }
-        if let (Some(img), Some(controller)) = (&st.image, &st.controller) {
-            ui.set_profile_dirty(!same_settings(img, controller));
-        }
+        refresh_dirty(&ui, &st);
         show_link(&ui, &st);
         start_next(&ui, &mut st, &out);
     });
@@ -866,6 +894,7 @@ fn init_writing(ui: &AppWindow, st: &Shared) {
         st.controller = Some(image);
         show_link(&ui, &st);
         start_next(&ui, &mut st, &outcome);
+        refresh_dirty(&ui, &st);
     });
 }
 
@@ -1646,13 +1675,14 @@ mod tests {
     }
 
     #[test]
-    fn crc_field_does_not_count_as_a_difference() {
-        let a = blank();
-        let mut b = blank();
-        b.update_crc();
-        assert!(same_settings(&a, &b));
-        b.set_name(0, "x");
-        assert!(!same_settings(&a, &b));
+    fn only_records_the_app_writes_are_pending() {
+        let controller = blank();
+        let mut img = controller.clone();
+        // The profile in use changes on the controller itself.
+        img.as_bytes_mut()[0x12] ^= 1;
+        assert!(!pending(&img, &controller));
+        img.set_name(2, "Corrida");
+        assert!(pending(&img, &controller));
     }
 
     #[test]

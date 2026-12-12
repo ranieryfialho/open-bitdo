@@ -1,58 +1,85 @@
 # open-8bitdo
 
-Gerenciador de código aberto para controles 8BitDo no Linux. Mostra os
-controles conectados e o nível de bateria; mapeamento de botões, perfis e
-ajustes de analógicos e gatilhos estão em desenvolvimento. Projeto da
+Gerenciador de código aberto para controles 8BitDo no Linux, inspirado no
+*8BitDo Ultimate Software V2* (que só existe para Windows). Projeto da
 comunidade, **sem vínculo com a 8BitDo**.
 
-> Situação: início do projeto. A detecção de controles funciona; o protocolo
-> proprietário do Ultimate 2 ainda está sendo decifrado (veja
-> [docs/protocol/ultimate2.md](docs/protocol/ultimate2.md)). A bateria só
-> aparece hoje onde o kernel do Linux já a informa. Nada foi testado ainda
-> no controle real, por isso o programa só edita arquivos de perfil.
+Testado em um **8BitDo Ultimate 2 Wireless**, por cabo USB e pelo receptor
+2.4G. Outros modelos e o Bluetooth ainda não são suportados.
 
-## Controles suportados
+## O que o app faz
 
-| Controle | Detecção | Bateria | Mapeamento |
-|---|---|---|---|
-| Ultimate 2 | ✅ | 🚧 | 🚧 |
+| Tela | Recursos |
+|---|---|
+| Perfis | Os 3 perfis do controle: ler, renomear, criar (copiando outro ou do padrão) e apagar |
+| Mapeamento | Função de cada botão, inclusive L4, R4, PL e PR, combinações e turbo |
+| Analógicos e gatilhos | Início e fim do curso de cada lado, com visualização ao vivo |
+| Vibração | Força de cada motor, com teste |
+| Macros | Gravar a partir do controle, editar os passos, repetição, e gravar no controle |
+| Iluminação | Modo, cores, intensidade, comportamento ao apertar e velocidade |
+| Movimento | Giroscópio como analógico (botão, sensibilidade, zona morta) e alvo para testar |
+| Dispositivos | Controles conectados e nível de bateria |
+
+As mudanças são gravadas no controle assim que você as faz (as macros, ao clicar
+em **Gravar no controle**). Antes de cada gravação o app guarda uma cópia em
+`~/.local/share/open-8bitdo/backups/`, relê o que gravou e desfaz se não
+conferir. O botão **Voltar ao que era ao abrir** desfaz os ajustes da sessão.
+
+Temas do app oficial, atualização de firmware e Bluetooth não estão
+implementados.
+
+## Como ligar o controle
+
+| Como ligar | Modo | Para que serve |
+|---|---|---|
+| **Home** | Normal (Xbox) | Jogar e configurar pelo app |
+| Segurar **B** e apertar **Home** | D-input | Giroscópio bruto, como no Switch (a Steam usa o sensor) |
+
+No modo D-input o controle não aceita configuração: o app mostra os botões, os
+analógicos, o movimento e testa a vibração. Desligue e ligue só com **Home**
+para voltar a configurar.
+
+## O que ainda não foi conferido no controle
+
+As gravações são relidas e conferidas, mas estes efeitos físicos ainda não
+foram confirmados: botões traseiros remapeados, ajustes dos gatilhos, aparência
+das luzes, repetições "Sem parar" e "Vezes" das macros, e vibração e direções
+do giroscópio no modo D-input.
 
 ## Instalação
 
-| Distribuição | Pacote |
-|---|---|
-| Debian, Ubuntu, Mint, Pop!_OS | `.deb` em Releases |
-| Fedora, openSUSE | `.rpm` em Releases |
-| Arch, Manjaro | AUR `open-8bitdo`, ou `.pkg.tar.zst` em Releases |
-| Alpine | `.apk` em Releases |
-| Qualquer distribuição | `.AppImage`, Flatpak ou `.tar.gz` |
+Ainda não há versão publicada: por enquanto,
+[compile a partir do código](#compilar-a-partir-do-código). Os pacotes (`.deb`,
+`.rpm`, Arch, Alpine, AppImage, Flatpak e `.tar.gz`) estão preparados, mas ainda
+não foram instalados e testados.
 
-Os pacotes `.deb`, `.rpm`, Arch e Alpine já configuram o acesso ao controle.
-Com AppImage, Flatpak ou tarball, o app mostra um botão **Configurar acesso**
-na primeira vez e pede a senha uma única vez.
+Para o seu usuário acessar o controle, o app mostra o botão **Configurar
+acesso** (pede a senha uma única vez). À mão, é o mesmo que:
+
+```sh
+sudo install -m644 packaging/udev/60-open-8bitdo.rules /etc/udev/rules.d/
+sudo udevadm control --reload && sudo udevadm trigger
+```
 
 ## Linha de comando
 
 ```sh
 o8 list               # uma linha por controle
 o8 list --interfaces  # todas as interfaces HID (útil em relatos de erro)
-o8 battery
+o8 battery            # nível de bateria
 ```
 
-Diagnóstico do protocolo do Ultimate 2 (somente leitura, nada é gravado no
-controle):
+Para diagnóstico e cópias de segurança:
 
 ```sh
-o8 probe battery                  # resposta bruta à consulta de bateria
 o8 probe config --save u2.bin     # lê os perfis e guarda uma cópia
 o8 config show u2.bin             # decodifica uma cópia salva, sem o controle
 ```
 
-No app, abra um arquivo salvo com `o8 probe config --save` (ou inicie
-`open-8bitdo u2.bin`) e edite nome, mapa de botões, analógicos, gatilhos e
-vibração de cada um dos 3 perfis; depois salve. O app edita só o arquivo:
-por enquanto nada é enviado ao controle. A primeira gravação sobre um arquivo
-cria uma cópia `.bak`.
+`o8 write` grava analógicos e a memória de macros pelo terminal; leia o
+`--help` de cada comando antes de usar. O app também abre um arquivo `.bin`
+salvo (`open-8bitdo u2.bin`): nesse caso só o arquivo muda, e a primeira
+gravação sobre ele cria uma cópia `.bak`.
 
 ## Compilar a partir do código
 
