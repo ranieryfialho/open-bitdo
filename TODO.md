@@ -147,10 +147,10 @@ por USB, ou outro PC com Windows.
     Menu ou Captura dentro de um combo (hoje ficam de fora do modo "Combinar");
   - confirmar onde cada um dos 22 botões fica no desenho, principalmente os 4
     traseiros (depende do item 2.4; hoje é pela ordem padrão);
-  - confirmar a faixa da vibração (0 a 200% é suposição) e o que "início" e
-    "fim" significam nos analógicos e gatilhos;
+  - confirmar o que "início" significa nos analógicos e gatilhos, e estudar a faixa XInput
+    da vibração (`x_rumble`, o original também grava);
   - [x] "Ler do controle" (tela inicial; guarda cópia em `~/.local/share/open-8bitdo/`). Falta testar com o mouse;
-  - [x] Gravação automática como no original: analógicos e gatilhos (testados pela interface com eventos sintéticos e releitura do controle; o **efeito físico nos gatilhos não foi conferido**) são gravados ao soltar o controle deslizante, com backup, releitura e "Voltar ao que era ao abrir". Início limitado a 50% e fim 10% acima dele. As telas mostram o analógico/gatilho ao vivo. Teste de ponta a ponta: `O8_SCRIPT` (ver `app/src/dev_snapshot.rs`). Botões também (gravam ao escolher a função; escolher, combinar, restaurar e voltar testados pela interface em 2026-12-12; **falta conferir o efeito apertando o botão**, e os extras da vista Traseira). Depois: vibração, chaves "special", nome, luzes;
+  - [x] Gravação automática como no original: analógicos e gatilhos (testados pela interface com eventos sintéticos e releitura do controle; o **efeito físico nos gatilhos não foi conferido**) são gravados ao soltar o controle deslizante, com backup, releitura e "Voltar ao que era ao abrir". Início limitado a 50% e fim 10% acima dele. As telas mostram o analógico/gatilho ao vivo. Teste de ponta a ponta: `O8_SCRIPT` (ver `app/src/dev_snapshot.rs`). Botões também (gravam ao escolher a função; escolher, combinar, restaurar e voltar testados pela interface em 2026-12-12; **falta conferir o efeito apertando o botão**, e os extras da vista Traseira). Vibração também (grava ao soltar; 0–100% em 6 níveis, como o original; testada pela interface pelo receptor; teste como no original: segurar L2/R2 na tela, ou o botão "Testar vibração" (`app/src/rumble.rs`); vibração sentida no controle pelo receptor; baixar o nível diminui a força: **confirmado**). Depois: chaves "special", nome, luzes;
   - testar com o mouse a janela de "Procurar…" (só foi compilada; os prints não
     abrem janelas do sistema) e lembrar a escolha de corpo claro/grafite entre usos.
 - [ ] **Macros e temas**: ainda não foram analisados. Funções do app oficial:

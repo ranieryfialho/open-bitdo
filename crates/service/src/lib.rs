@@ -281,6 +281,25 @@ impl Manager {
         )
     }
 
+    /// Writes the motor strength of one slot (its 12-byte record only), with the
+    /// same backup, read-back and undo as [`Manager::write_ranges`].
+    pub fn write_rumble(
+        &mut self,
+        slot: usize,
+        rumble: u2_image::Rumble,
+        backup: &Path,
+        confirm: impl FnOnce(&ConfigImage, &ConfigImage) -> bool,
+    ) -> Result<Option<WriteReport>> {
+        self.write_record(
+            slot,
+            u2_image::Section::Rumble,
+            true,
+            backup,
+            |_, edited| edited.set_rumble(slot, rumble),
+            confirm,
+        )
+    }
+
     /// The one write path: read, apply `edit` to a copy, confirm, back up,
     /// send only `section`'s record, verify. `Ok(None)`: nothing to change or
     /// not confirmed.

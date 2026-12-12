@@ -385,3 +385,16 @@ configuration read and section writes work there with `Framing::Direct`
 connected the receiver shows as 2dc8:6013 and does not answer. This replaces the
 earlier note that reading failed over the receiver. Some earlier "USB cable"
 results may have gone through the receiver. Bluetooth is untested.
+
+### Vibration (2026-12-12)
+
+Derived from the official app: `VibrationView.up` calls `saveCurrentConfig` and
+`writeVibration`; the slider is a level 0..5 (`(x - 20) / 60`) and
+`skakeFloatWithLv` stores level * 0.2 in `rumble.zoom_out` (0.0..1.0). So the
+range is 0..100% in six steps, not 0..200%. `saveCurrentConfig` also fills
+`x_rumble.range` (XInput), which this app does not change.
+**Confirmed** over the receiver: the 12-byte rumble record of slot 0 was written
+(0.4, 0.6), read back and restored. The felt effect was not checked.
+
+**Confirmed** by feel (over the receiver): lowering a motor's stored level makes
+the rumble sent by the computer weaker.

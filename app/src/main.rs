@@ -7,6 +7,7 @@ mod live;
 #[cfg(debug_assertions)]
 mod dev_snapshot;
 mod profile;
+mod rumble;
 
 use std::rc::Rc;
 use std::time::Duration;
@@ -28,6 +29,18 @@ fn main() -> Result<(), slint::PlatformError> {
     profile::init(&ui);
     profile::open_from_args(&ui);
     live::start(ui.as_weak(), profile::apply_live);
+
+    let motors = rumble::start();
+    let held = motors.clone();
+    // Holding L2/R2 on the vibration page vibrates, as in the official app.
+    ui.on_vibration_hold(move |left, right| held.hold(rumble::Levels { left, right }));
+    ui.on_vibration_test(move || {
+        let both = rumble::Levels {
+            left: 1.0,
+            right: 1.0,
+        };
+        motors.pulse(both, Duration::from_millis(900));
+    });
 
     let weak = ui.as_weak();
     ui.on_refresh(move || refresh(weak.clone()));

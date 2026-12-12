@@ -122,7 +122,7 @@ impl Raw {
     }
 }
 
-fn find_device() -> Option<PathBuf> {
+pub fn find_device() -> Option<PathBuf> {
     std::fs::read_dir("/dev/input/by-id")
         .ok()?
         .flatten()

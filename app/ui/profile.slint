@@ -185,29 +185,34 @@ component MotorCard inherits Card {
     in property <string> name;
     in property <float> value;
     callback edited(float);
+    callback released();
     title: name;
     HorizontalLayout {
         alignment: start;
         Text { text: Math.round(value * 100) + "%"; font-size: 40px; font-weight: 800; color: Theme.text; }
     }
-    // intensity bars
+    // intensity bars: the official app has levels 0..5
     HorizontalLayout {
-        spacing: 4px;
+        spacing: 6px;
         height: 36px;
-        for i in 20: VerticalLayout {
+        for i in 5: VerticalLayout {
             alignment: end;
             Rectangle {
-                height: 6px + i * 1.5px;
-                border-radius: 2px;
-                background: (i + 1) / 20 <= value / 2 ? Theme.accent-grad : Theme.surface-3;
+                height: 12px + i * 6px;
+                border-radius: 3px;
+                background: i < Math.round(value * 5) ? Theme.accent-grad : Theme.surface-3;
             }
         }
     }
-    Slider { value: root.value; maximum: 2; edited(v) => { root.edited(Math.round(v * 20) / 20); } }
+    Slider {
+        value: root.value;
+        maximum: 1;
+        edited(v) => { root.edited(Math.round(v * 5) / 5); }
+        released => { root.released(); }
+    }
     HorizontalLayout {
         Text { text: "0%"; font-size: 11px; color: Theme.faint; horizontal-stretch: 1; }
-        Text { text: "100%"; font-size: 11px; color: Theme.faint; horizontal-stretch: 1; horizontal-alignment: center; }
-        Text { text: "200%"; font-size: 11px; color: Theme.faint; horizontal-stretch: 1; horizontal-alignment: right; }
+        Text { text: "100%"; font-size: 11px; color: Theme.faint; horizontal-stretch: 1; horizontal-alignment: right; }
     }
 }
 
@@ -216,16 +221,23 @@ export component VibrationPage inherits VerticalLayout {
     in property <float> left;
     in property <float> right;
     callback edit(string, float);
+    callback commit();
+    callback test();
     spacing: 16px;
     alignment: start;
     HorizontalLayout {
-        Text { text: @tr("100% mantém a vibração que o jogo pede; menos suaviza, mais reforça."); color: Theme.dim; horizontal-stretch: 1; vertical-alignment: center; }
+        Text { text: @tr("Força de cada motor, em 6 níveis. 100% entrega a vibração que o jogo pede."); color: Theme.dim; horizontal-stretch: 1; vertical-alignment: center; }
         Pill { text: root.state; on: root.state == "personalizado"; }
     }
     HorizontalLayout {
         spacing: 16px;
-        MotorCard { name: @tr("Motor esquerdo (forte)"); value: root.left; edited(v) => { root.edit("l", v); } }
-        MotorCard { name: @tr("Motor direito (suave)"); value: root.right; edited(v) => { root.edit("r", v); } }
+        MotorCard { name: @tr("Motor esquerdo (forte)"); value: root.left; edited(v) => { root.edit("l", v); } released => { root.commit(); } }
+        MotorCard { name: @tr("Motor direito (suave)"); value: root.right; edited(v) => { root.edit("r", v); } released => { root.commit(); } }
+    }
+    HorizontalLayout {
+        spacing: 12px;
+        Text { text: @tr("Para testar, segure L2 (motor esquerdo) ou R2 (motor direito) no controle."); color: Theme.dim; horizontal-stretch: 1; vertical-alignment: center; wrap: word-wrap; }
+        GhostButton { text: @tr("Testar vibração"); width: 170px; clicked => { root.test(); } }
     }
 }
 
@@ -283,7 +295,7 @@ export component WelcomePage inherits VerticalLayout {
             }
             Text { text: @tr("Abra um perfil para começar"); font-size: 24px; font-weight: 700; color: Theme.text; horizontal-alignment: center; }
             Text {
-                text: @tr("Leia a configuração direto do controle (cabo ou receptor 2.4G) ou abra um arquivo .bin salvo. Botões, analógicos e gatilhos são gravados no controle assim que mudam.");
+                text: @tr("Leia a configuração direto do controle (cabo ou receptor 2.4G) ou abra um arquivo .bin salvo. Botões, analógicos, gatilhos e vibração são gravados no controle assim que mudam.");
                 color: Theme.dim; wrap: word-wrap; horizontal-alignment: center;
             }
             HorizontalLayout {

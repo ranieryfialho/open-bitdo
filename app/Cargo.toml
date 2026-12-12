@@ -10,6 +10,7 @@ o8-core.workspace = true
 o8-service.workspace = true
 slint.workspace = true
 rfd.workspace = true
+libc = "0.2"
 
 [build-dependencies]
 slint-build.workspace = true

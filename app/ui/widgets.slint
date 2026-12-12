@@ -111,6 +111,7 @@ export component Slider inherits Rectangle {
     in property <float> value;
     in property <float> maximum: 100;
     callback edited(float);
+    callback released();
     height: 28px;
     property <float> frac: maximum > 0 ? clamp(value / maximum, 0, 1) : 0;
     Rectangle { y: (parent.height - 6px) / 2; height: 6px; border-radius: 3px; background: Theme.surface-3; }
@@ -122,7 +123,10 @@ export component Slider inherits Rectangle {
     TouchArea {
         mouse-cursor: pointer;
         function pick() { root.edited(clamp((self.mouse-x - 9px) / (root.width - 18px), 0, 1) * root.maximum); }
-        pointer-event(e) => { if e.kind == PointerEventKind.down { pick(); } }
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down { pick(); }
+            if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel { root.released(); }
+        }
         moved => { if self.pressed { pick(); } }
     }
 }

@@ -161,9 +161,14 @@ export component AppWindow inherits Window {
     in property <bool> can-revert-sticks;
     in property <bool> can-revert-triggers;
     in property <bool> can-revert-buttons;
+    in property <bool> can-revert-vibration;
     callback apply-section(string);
     callback revert-section(string);
     callback synced();
+    // Vibration test: held trigger levels, and the button.
+    callback vibration-hold(float, float);
+    callback vibration-test();
+    changed page => { if page != 6 { root.vibration-hold(0, 0); } }
     callback write-finished();
     in property <bool> needs-permission;
     in property <string> error;
@@ -486,7 +491,19 @@ export component AppWindow inherits Window {
                 commit => { root.apply-section("triggers"); }
                 live: root.live-triggers;
             }
-            if (page == 2 || page == 4 || page == 5) && profile-loaded: HorizontalLayout {
+            if page == 6 && profile-loaded: VibrationPage {
+                vertical-stretch: 1;
+                state: form.rumble-state;
+                left: form.rumble-l;
+                right: form.rumble-r;
+                edit(k, v) => {
+                    if k == "l" { root.form.rumble-l = v; } else { root.form.rumble-r = v; }
+                    root.form-changed("rumble");
+                }
+                commit => { root.apply-section("vibration"); }
+                test => { root.vibration-test(); }
+            }
+            if (page == 2 || page == 4 || page == 5 || page == 6) && profile-loaded: HorizontalLayout {
                 spacing: 12px;
                 Text {
                     horizontal-stretch: 1;
@@ -497,23 +514,13 @@ export component AppWindow inherits Window {
                     wrap: word-wrap;
                     vertical-alignment: center;
                 }
-                if page == 2 ? can-revert-buttons : page == 4 ? can-revert-sticks : can-revert-triggers: GhostButton {
+                if page == 2 ? can-revert-buttons : page == 4 ? can-revert-sticks : page == 5 ? can-revert-triggers : can-revert-vibration: GhostButton {
                     text: @tr("Voltar ao que era ao abrir");
                     width: 220px;
-                    clicked => { root.revert-section(page == 2 ? "buttons" : page == 4 ? "sticks" : "triggers"); }
+                    clicked => { root.revert-section(page == 2 ? "buttons" : page == 4 ? "sticks" : page == 5 ? "triggers" : "vibration"); }
                 }
             }
 
-            if page == 6 && profile-loaded: VibrationPage {
-                vertical-stretch: 1;
-                state: form.rumble-state;
-                left: form.rumble-l;
-                right: form.rumble-r;
-                edit(k, v) => {
-                    if k == "l" { root.form.rumble-l = v; } else { root.form.rumble-r = v; }
-                    root.form-changed("rumble");
-                }
-            }
             if page == 7 && profile-loaded: InfoPage { vertical-stretch: 1; title: @tr("Iluminação RGB"); icon: 6; info: form.light-info; }
             if page == 8 && profile-loaded: InfoPage { vertical-stretch: 1; title: @tr("Movimento (giroscópio)"); icon: 7; info: form.gyro-info; }
         }

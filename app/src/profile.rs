@@ -32,6 +32,12 @@ pub fn apply_live(ui: &AppWindow, snap: Snapshot) {
         snap.triggers.0,
         snap.triggers.1,
     ])));
+    let (left, right) = if ui.get_page() == 6 {
+        snap.triggers
+    } else {
+        (0.0, 0.0)
+    };
+    ui.invoke_vibration_hold(left, right);
 }
 
 /// What a button slot can be set to. Index 0 of the list shown in the UI.
@@ -90,6 +96,7 @@ enum Kind {
     Sticks,
     Triggers,
     Buttons,
+    Vibration,
 }
 
 impl Kind {
@@ -97,6 +104,7 @@ impl Kind {
         match name {
             "triggers" => Kind::Triggers,
             "buttons" => Kind::Buttons,
+            "vibration" => Kind::Vibration,
             _ => Kind::Sticks,
         }
     }
@@ -106,6 +114,7 @@ impl Kind {
             Kind::Sticks => u2_image::Section::Sticks,
             Kind::Triggers => u2_image::Section::Triggers,
             Kind::Buttons => u2_image::Section::Buttons,
+            Kind::Vibration => u2_image::Section::Rumble,
         }
     }
 
@@ -114,6 +123,7 @@ impl Kind {
             Kind::Sticks => "sticks",
             Kind::Triggers => "gatilhos",
             Kind::Buttons => "botoes",
+            Kind::Vibration => "vibracao",
         }
     }
 
@@ -161,6 +171,7 @@ fn write_job(job: Job, wanted: ConfigImage) -> Written {
         let slot = job.slot;
         match job.kind {
             Kind::Buttons => m.write_buttons(slot, wanted.buttons(slot), &backup, confirm),
+            Kind::Vibration => m.write_rumble(slot, wanted.rumble(slot), &backup, confirm),
             kind => {
                 let (section, pair) = if kind == Kind::Sticks {
                     (RangeSection::Sticks, wanted.sticks(slot))
@@ -246,6 +257,7 @@ fn show_link(ui: &AppWindow, st: &State) {
     ui.set_can_revert_sticks(differs(Kind::Sticks));
     ui.set_can_revert_triggers(differs(Kind::Triggers));
     ui.set_can_revert_buttons(differs(Kind::Buttons));
+    ui.set_can_revert_vibration(differs(Kind::Vibration));
 }
 
 type Outcome = Arc<Mutex<Option<Written>>>;
@@ -594,6 +606,11 @@ fn range(a: i32, b: i32, max: i32) -> Range8 {
 }
 
 /// Writes the part of `form` named by `which` into the image.
+/// Motor strength as the official app stores it: level 0..=5 times 0.2.
+fn motor_level(v: f32) -> f32 {
+    (v.clamp(0.0, 1.0) * 5.0).round() / 5.0
+}
+
 fn apply_form(img: &mut ConfigImage, slot: usize, form: &SlotForm, which: &str) {
     match which {
         "name" => img.set_name(slot, &form.name),
@@ -617,8 +634,8 @@ fn apply_form(img: &mut ConfigImage, slot: usize, form: &SlotForm, which: &str) 
             slot,
             Rumble {
                 flag: FLAG_ENABLED,
-                left: form.rumble_l.clamp(0.0, 2.0),
-                right: form.rumble_r.clamp(0.0, 2.0),
+                left: motor_level(form.rumble_l),
+                right: motor_level(form.rumble_r),
             },
         ),
         _ => {}
@@ -1053,5 +1070,13 @@ mod tests {
         assert!(same_settings(&a, &b));
         b.set_name(0, "x");
         assert!(!same_settings(&a, &b));
+    }
+
+    #[test]
+    fn motor_strength_snaps_to_six_levels() {
+        assert_eq!(motor_level(0.0), 0.0);
+        assert_eq!(motor_level(0.43), 0.4);
+        assert_eq!(motor_level(1.7), 1.0);
+        assert_eq!(motor_level(-1.0), 0.0);
     }
 }
