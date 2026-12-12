@@ -154,6 +154,14 @@ export component AppWindow inherits Window {
     in property <bool> busy;
     // Reading the profiles from the controller.
     in property <bool> loading;
+    // Writing to the controller (sticks only) and its confirmation dialog.
+    in property <bool> writing;
+    in-out property <bool> confirm-write;
+    in property <string> confirm-text;
+    in property <bool> can-undo;
+    callback ask-write(bool);
+    callback do-write();
+    callback write-finished();
     in property <bool> needs-permission;
     in property <string> error;
     callback refresh();
@@ -252,7 +260,7 @@ export component AppWindow inherits Window {
                                 font-size: 13px; font-weight: 600; overflow: elide; horizontal-stretch: 1;
                             }
                         }
-                        if loading: HorizontalLayout {
+                        if loading && !writing: HorizontalLayout {
                             spacing: 8px;
                             Spinner { size: 14px; }
                             Text { text: @tr("Lendo os perfis do controle…"); color: Theme.dim; font-size: 11px; vertical-alignment: center; }
@@ -454,6 +462,19 @@ export component AppWindow inherits Window {
                     root.form-changed("sticks");
                 }
             }
+            if page == 4 && profile-loaded: HorizontalLayout {
+                spacing: 12px;
+                Text {
+                    horizontal-stretch: 1;
+                    text: profile-status;
+                    color: profile-error ? Theme.danger : Theme.dim;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                    vertical-alignment: center;
+                }
+                if can-undo: GhostButton { text: @tr("Desfazer gravação"); width: 170px; clicked => { root.ask-write(true); } }
+                PrimaryButton { text: @tr("Gravar no controle"); clicked => { root.ask-write(false); } }
+            }
             if page == 5 && profile-loaded: RangesPage {
                 vertical-stretch: 1;
                 kind: 1;
@@ -618,6 +639,55 @@ export component AppWindow inherits Window {
                     }
                 }
             }
+        }
+    }
+
+    if confirm-write: Rectangle {
+        x: 0; y: 0;
+        width: root.width;
+        height: root.height;
+        background: Theme.bg.with-alpha(0.82);
+        TouchArea { }
+        VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 420px;
+                    height: ask.preferred-height;
+                    border-radius: 18px;
+                    background: Theme.surface;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    ask := VerticalLayout {
+                        padding: 22px;
+                        spacing: 14px;
+                        Text { text: @tr("Gravar no controle?"); color: Theme.text; font-size: 18px; font-weight: 700; }
+                        Text { text: root.confirm-text; color: Theme.text; font-size: 14px; wrap: word-wrap; }
+                        Text { text: @tr("Só os analógicos são gravados. Antes, uma cópia da configuração do controle é salva."); color: Theme.dim; font-size: 12px; wrap: word-wrap; }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            GhostButton { text: @tr("Cancelar"); horizontal-stretch: 1; clicked => { root.confirm-write = false; } }
+                            PrimaryButton { text: @tr("Gravar"); horizontal-stretch: 1; clicked => { root.do-write(); } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if writing: Rectangle {
+        x: 0; y: 0;
+        width: root.width;
+        height: root.height;
+        background: Theme.bg.with-alpha(0.88);
+        TouchArea { }
+        VerticalLayout {
+            alignment: center;
+            spacing: 14px;
+            HorizontalLayout { alignment: center; Spinner { size: 44px; } }
+            Text { text: @tr("Gravando no controle…"); color: Theme.text; font-size: 16px; font-weight: 700; horizontal-alignment: center; }
+            Text { text: @tr("Não desconecte o cabo."); color: Theme.dim; font-size: 12px; horizontal-alignment: center; }
         }
     }
 }

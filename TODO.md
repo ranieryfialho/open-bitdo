@@ -150,7 +150,7 @@ por USB, ou outro PC com Windows.
   - confirmar a faixa da vibração (0 a 200% é suposição) e o que "início" e
     "fim" significam nos analógicos e gatilhos;
   - [x] "Ler do controle" (tela inicial; guarda cópia em `~/.local/share/open-8bitdo/`). Falta testar com o mouse;
-  - "Gravar no controle" (depende de 2.4 e 2.5);
+  - [x] "Gravar no controle" **só dos analógicos** (tela Analógicos, com confirmação e "Desfazer gravação"). **Falta você testar no controle.** Depois: gatilhos, vibração, botões e nome, um por vez;
   - testar com o mouse a janela de "Procurar…" (só foi compilada; os prints não
     abrem janelas do sistema) e lembrar a escolha de corpo claro/grafite entre usos.
 - [ ] **Macros e temas**: ainda não foram analisados. Funções do app oficial:

@@ -1,12 +1,14 @@
 //! Profile editor: loads a saved configuration image, edits one slot at a
-//! time and writes the file back. Nothing here talks to the controller.
+//! time and writes the file back. The controller is read (`sync`) and, for the
+//! stick ranges only, written after confirmation (`init_writing`).
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 
 use o8_service::u2_image::{self, ButtonMap, FLAG_ENABLED, Range8, RangePair, Rumble, button};
-use o8_service::{ConfigImage, u2_image::SLOTS};
+use o8_service::{ConfigImage, SticksChange, Verdict, u2_image::SLOTS};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::live::Snapshot;
@@ -60,6 +62,221 @@ struct State {
     image: Option<ConfigImage>,
     path: Option<PathBuf>,
     slot: usize,
+    /// What the confirmation dialog on screen will write if accepted.
+    pending: Option<Pending>,
+    /// Slot and backup of the last write made from the app, to undo it.
+    undo: Option<(usize, PathBuf)>,
+}
+
+#[derive(Debug, Clone)]
+enum Pending {
+    Sticks {
+        slot: usize,
+        left: Range8,
+        right: Range8,
+    },
+    Undo {
+        slot: usize,
+        backup: PathBuf,
+    },
+}
+
+/// Result of a write, handed from the worker thread to the UI thread.
+struct Written {
+    slot: usize,
+    message: String,
+    error: bool,
+    /// The image read back, when the controller has the requested values.
+    after: Option<ConfigImage>,
+    /// Backup that undoes this write (not set for an undo).
+    undo: Option<PathBuf>,
+}
+
+/// Writes the sticks record of one slot. The service saves a backup first,
+/// reads back afterwards and restores the old bytes if they do not match.
+fn write_sticks(job: Pending) -> Written {
+    let (slot, undoing) = match &job {
+        Pending::Sticks { slot, .. } => (*slot, false),
+        Pending::Undo { slot, .. } => (*slot, true),
+    };
+    let fail = |message: String| Written {
+        slot,
+        message,
+        error: true,
+        after: None,
+        undo: None,
+    };
+    let change = match job {
+        Pending::Sticks { left, right, .. } => SticksChange::Set {
+            left: Some(left),
+            right: Some(right),
+        },
+        Pending::Undo { backup, .. } => match load(&backup) {
+            Ok(img) => SticksChange::FromImage(Box::new(img)),
+            Err(e) => return fail(e),
+        },
+    };
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis());
+    let backup = match data_dir() {
+        Ok(d) => d
+            .join("backups")
+            .join(format!("antes-sticks-{slot}-{secs}.bin")),
+        Err(e) => return fail(e),
+    };
+    let report = o8_service::Manager::new()
+        .and_then(|mut m| m.write_sticks(slot, change, &backup, |_, _| true));
+    let report = match report {
+        Ok(Some(r)) => r,
+        Ok(None) => {
+            return Written {
+                slot,
+                message: "O controle já está com esses valores.".into(),
+                error: false,
+                after: None,
+                undo: None,
+            };
+        }
+        Err(e) if e.to_string().contains("is empty") => {
+            return fail("Esse perfil está vazio no controle: nada foi gravado.".into());
+        }
+        Err(e) => return fail(format!("Não foi possível gravar: {e}")),
+    };
+    let restored = |ok: bool| {
+        if ok {
+            "Os valores antigos foram restaurados.".to_string()
+        } else {
+            format!(
+                "Não deu para confirmar a restauração. Cópia em {}",
+                backup.display()
+            )
+        }
+    };
+    match report.verdict {
+        Verdict::Verified { .. } => {
+            // Keep the start-up cache in step with the controller.
+            if let (Some(after), Ok(cache)) = (&report.after, cache_path()) {
+                let _ = std::fs::write(cache, after.as_bytes());
+            }
+            Written {
+                slot,
+                message: if undoing {
+                    "Gravação desfeita e conferida."
+                } else {
+                    "Analógicos gravados no controle e conferidos."
+                }
+                .into(),
+                error: false,
+                after: report.after,
+                undo: (!undoing).then_some(backup),
+            }
+        }
+        Verdict::Mismatch { restored: ok, .. } => {
+            fail(format!("A gravação não conferiu. {}", restored(ok)))
+        }
+        Verdict::Failed {
+            error,
+            restored: ok,
+        } => fail(format!("A gravação falhou ({error}). {}", restored(ok))),
+    }
+}
+
+/// Equal apart from the CRC field, which a section write leaves alone.
+fn same_settings(a: &ConfigImage, b: &ConfigImage) -> bool {
+    a.as_bytes()[..0x0c] == b.as_bytes()[..0x0c] && a.as_bytes()[0x10..] == b.as_bytes()[0x10..]
+}
+
+fn init_writing(ui: &AppWindow, st: &Shared) {
+    let (weak, s) = (ui.as_weak(), st.clone());
+    ui.on_ask_write(move |undo| {
+        let Some(ui) = weak.upgrade() else { return };
+        if ui.get_loading() {
+            return;
+        }
+        let mut st = s.borrow_mut();
+        let (job, text) = if undo {
+            let Some((slot, backup)) = st.undo.clone() else {
+                return;
+            };
+            let text = format!(
+                "Perfil {}: devolver os analógicos ao que eram antes da última gravação.",
+                slot + 1
+            );
+            (Pending::Undo { slot, backup }, text)
+        } else {
+            let slot = st.slot;
+            let Some(img) = st.image.as_ref() else { return };
+            let (left, right) = shown(img.sticks(slot), DEFAULT_STICK);
+            if [left, right]
+                .iter()
+                .any(|r| r.end > DEFAULT_STICK.end || r.start > r.end)
+            {
+                status(&ui, "Faixas inválidas: nada foi gravado.", true);
+                return;
+            }
+            let text = format!(
+                "Perfil {}\nAnalógico esquerdo: {} a {}\nAnalógico direito: {} a {}",
+                slot + 1,
+                left.start,
+                left.end,
+                right.start,
+                right.end
+            );
+            (Pending::Sticks { slot, left, right }, text)
+        };
+        st.pending = Some(job);
+        ui.set_confirm_text(text.into());
+        ui.set_confirm_write(true);
+    });
+
+    let outcome: Arc<Mutex<Option<Written>>> = Arc::default();
+    let (weak, s, out) = (ui.as_weak(), st.clone(), outcome.clone());
+    ui.on_do_write(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        ui.set_confirm_write(false);
+        if ui.get_loading() {
+            return;
+        }
+        let Some(job) = s.borrow_mut().pending.take() else {
+            return;
+        };
+        // `loading` keeps a synchronisation from starting during the write.
+        ui.set_loading(true);
+        ui.set_writing(true);
+        let (weak, out) = (weak.clone(), out.clone());
+        std::thread::spawn(move || {
+            *out.lock().unwrap() = Some(write_sticks(job));
+            let _ = weak.upgrade_in_event_loop(|ui| ui.invoke_write_finished());
+        });
+    });
+
+    let (weak, s) = (ui.as_weak(), st.clone());
+    ui.on_write_finished(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        ui.set_loading(false);
+        ui.set_writing(false);
+        let Some(done) = outcome.lock().unwrap().take() else {
+            return;
+        };
+        let mut st = s.borrow_mut();
+        let mut message = done.message;
+        if let Some(after) = done.after {
+            if let Some(img) = st.image.as_mut() {
+                // Show what the controller now has; other edits stay.
+                img.set_sticks(done.slot, after.sticks(done.slot));
+                let dirty = !same_settings(img, &after);
+                ui.set_profile_dirty(dirty);
+                if dirty {
+                    message.push_str(" As outras diferenças continuam só no app.");
+                }
+            }
+            st.undo = done.undo.map(|b| (done.slot, b));
+            ui.set_can_undo(st.undo.is_some());
+            show_slot(&ui, &st);
+        }
+        status(&ui, message, done.error);
+    });
 }
 
 type Shared = Rc<RefCell<State>>;
@@ -458,6 +675,7 @@ pub fn sync(ui: &AppWindow, use_cache: bool) {
 
 pub fn init(ui: &AppWindow) {
     let st: Shared = Rc::default();
+    init_writing(ui, &st);
     ui.set_choices(ModelRc::new(VecModel::from(
         CHOICES
             .iter()
@@ -712,5 +930,15 @@ mod tests {
         assert_eq!(effective_keys(&again, 0)[0], button::Y);
         assert!(load(&dir.join("missing")).is_err());
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn crc_field_does_not_count_as_a_difference() {
+        let a = blank();
+        let mut b = blank();
+        b.update_crc();
+        assert!(same_settings(&a, &b));
+        b.set_name(0, "x");
+        assert!(!same_settings(&a, &b));
     }
 }

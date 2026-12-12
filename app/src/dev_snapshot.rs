@@ -23,6 +23,9 @@ pub fn run(ui: &AppWindow, out: std::path::PathBuf) {
     if let Some(p) = std::env::var("O8_PICK").ok().and_then(|v| v.parse().ok()) {
         ui.set_picking(p);
     }
+    if std::env::var_os("O8_CONFIRM").is_some() {
+        ui.invoke_ask_write(false);
+    }
     let weak = ui.as_weak();
     let timer = Rc::new(Timer::default());
     let t = timer.clone();
