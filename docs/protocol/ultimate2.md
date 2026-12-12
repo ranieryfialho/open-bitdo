@@ -362,3 +362,16 @@ separate "write" step. `SticksView.up` calls `writeSticks`, `TriggerView.up`
 calls `writeTrigger` (both on pointer release), and
 `MappingSettingControllerDelegate` calls `writeMapKey` when a function is
 chosen; the views also call `saveCurrentConfig`.
+
+**Confirmed** button table writes (USB, slot 0, read back): choosing Home for
+the Select key stored 0x00020000 (the swapped Home bit) and changed only those
+bytes; L3+A stored 0x00002002; restoring returned an image identical to the
+original. The effect when pressing the physical button was not checked.
+
+### Extra buttons, order (2026-12-12)
+
+Derived from the official app: `AxisMappingSetting.getKeyMapString` names
+KEY_P1 (0x2000000) `PR`, P2 (0x4000000) `PL`, P3 (0x200000) `L4`, P4
+(0x40000000) `R4`, and `readkey_map` fills slots 18..21 with P1..P4. The factory
+table of a real controller holds R3 in slot 18 and L3 in slot 19, which fits
+PR->R3 and PL->L3, with L4 and R4 unmapped. Not checked by pressing the buttons.

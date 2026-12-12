@@ -237,31 +237,75 @@ impl Manager {
         backup: &Path,
         confirm: impl FnOnce(&ConfigImage, &ConfigImage) -> bool,
     ) -> Result<Option<WriteReport>> {
-        use u2_image::{FLAG_ENABLED, RangePair, SLOTS};
-        if slot >= SLOTS {
+        use u2_image::{FLAG_ENABLED, RangePair};
+        // An empty slot is all 0xff: changing one side would leave the other
+        // out of range. Undo (`FromImage`) is still allowed.
+        let needs_profile = matches!(change, RangeChange::Set { .. });
+        self.write_record(
+            slot,
+            kind.section(),
+            needs_profile,
+            backup,
+            |before, edited| {
+                let now = kind.get(before, slot);
+                let wanted = match change {
+                    RangeChange::Set { left, right } => RangePair {
+                        flag: FLAG_ENABLED,
+                        left: left.unwrap_or(now.left),
+                        right: right.unwrap_or(now.right),
+                    },
+                    RangeChange::FromImage(other) => kind.get(&other, slot),
+                };
+                kind.set(edited, slot, wanted);
+            },
+            confirm,
+        )
+    }
+
+    /// Writes the button table of one slot (its 92-byte record only), with the
+    /// same backup, read-back and undo as [`Manager::write_ranges`].
+    pub fn write_buttons(
+        &mut self,
+        slot: usize,
+        map: u2_image::ButtonMap,
+        backup: &Path,
+        confirm: impl FnOnce(&ConfigImage, &ConfigImage) -> bool,
+    ) -> Result<Option<WriteReport>> {
+        self.write_record(
+            slot,
+            u2_image::Section::Buttons,
+            true,
+            backup,
+            |_, edited| edited.set_buttons(slot, map),
+            confirm,
+        )
+    }
+
+    /// The one write path: read, apply `edit` to a copy, confirm, back up,
+    /// send only `section`'s record, verify. `Ok(None)`: nothing to change or
+    /// not confirmed.
+    fn write_record(
+        &mut self,
+        slot: usize,
+        section: u2_image::Section,
+        needs_profile: bool,
+        backup: &Path,
+        edit: impl FnOnce(&ConfigImage, &mut ConfigImage),
+        confirm: impl FnOnce(&ConfigImage, &ConfigImage) -> bool,
+    ) -> Result<Option<WriteReport>> {
+        if slot >= u2_image::SLOTS {
             return Err(Error::Protocol(format!("slot {slot} does not exist")));
         }
         self.with_session(|session| {
             let before = session.read_image()?;
-            // An empty slot is all 0xff: changing one side would leave the
-            // other out of range. Undo (`FromImage`) is still allowed.
-            if matches!(change, RangeChange::Set { .. }) && !before.slot_in_use(slot) {
+            if needs_profile && !before.slot_in_use(slot) {
                 return Err(Error::Protocol(format!(
                     "slot {slot} is empty; there is no profile to change"
                 )));
             }
             let mut edited = before.clone();
-            let now = kind.get(&before, slot);
-            let wanted = match change {
-                RangeChange::Set { left, right } => RangePair {
-                    flag: FLAG_ENABLED,
-                    left: left.unwrap_or(now.left),
-                    right: right.unwrap_or(now.right),
-                },
-                RangeChange::FromImage(other) => kind.get(&other, slot),
-            };
-            kind.set(&mut edited, slot, wanted);
-            let range = kind.section().range(slot);
+            edit(&before, &mut edited);
+            let range = section.range(slot);
             if edited.as_bytes()[range.clone()] == before.as_bytes()[range] {
                 return Ok(None);
             }
@@ -279,7 +323,7 @@ impl Manager {
             std::io::Write::write_all(&mut file, before.as_bytes())?;
             file.sync_all()?;
             session
-                .write_section(&before, &edited, kind.section(), slot)
+                .write_section(&before, &edited, section, slot)
                 .map(Some)
         })
     }

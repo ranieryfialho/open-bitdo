@@ -1,6 +1,6 @@
 //! Profile editor: loads a saved configuration image, edits one slot at a
 //! time and writes the file back. The controller is read (`sync`) and, for the
-//! stick and trigger ranges only, written when a slider is let go, as the
+//! button table and stick/trigger ranges, written as soon as they change, as the
 //! official app does (`init_writing`).
 
 use std::cell::RefCell;
@@ -79,9 +79,49 @@ struct State {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Job {
     slot: usize,
-    kind: RangeSection,
+    kind: Kind,
     /// Put the baseline back instead of writing what is on screen.
     revert: bool,
+}
+
+/// The records the app writes to the controller.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Sticks,
+    Triggers,
+    Buttons,
+}
+
+impl Kind {
+    fn from_name(name: &str) -> Self {
+        match name {
+            "triggers" => Kind::Triggers,
+            "buttons" => Kind::Buttons,
+            _ => Kind::Sticks,
+        }
+    }
+
+    fn section(self) -> u2_image::Section {
+        match self {
+            Kind::Sticks => u2_image::Section::Sticks,
+            Kind::Triggers => u2_image::Section::Triggers,
+            Kind::Buttons => u2_image::Section::Buttons,
+        }
+    }
+
+    fn file_name(self) -> &'static str {
+        match self {
+            Kind::Sticks => "sticks",
+            Kind::Triggers => "gatilhos",
+            Kind::Buttons => "botoes",
+        }
+    }
+
+    /// Copies this record of `slot` from one image into another.
+    fn copy(self, from: &ConfigImage, to: &mut ConfigImage, slot: usize) {
+        let range = self.section().range(slot);
+        to.as_bytes_mut()[range.clone()].copy_from_slice(&from.as_bytes()[range]);
+    }
 }
 
 /// Result of a write, handed from the worker thread to the UI thread.
@@ -93,9 +133,9 @@ struct Written {
     after: Option<ConfigImage>,
 }
 
-/// Writes one stick or trigger record. The service saves a backup first, reads
+/// Writes one record of `wanted`. The service saves a backup first, reads
 /// back afterwards and restores the old bytes if they do not match.
-fn write_ranges(job: Job, change: RangeChange) -> Written {
+fn write_job(job: Job, wanted: ConfigImage) -> Written {
     let fail = |message: String| Written {
         job,
         error: Some(message),
@@ -104,22 +144,36 @@ fn write_ranges(job: Job, change: RangeChange) -> Written {
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis());
-    let name = match job.kind {
-        RangeSection::Sticks => "sticks",
-        RangeSection::Triggers => "gatilhos",
-    };
     let backup = match data_dir() {
-        Ok(d) => d
-            .join("backups")
-            .join(format!("antes-{name}-{}-{secs}.bin", job.slot)),
+        Ok(d) => d.join("backups").join(format!(
+            "antes-{}-{}-{secs}.bin",
+            job.kind.file_name(),
+            job.slot
+        )),
         Err(e) => return fail(e),
     };
     let mut before = None;
     let report = o8_service::Manager::new().and_then(|mut m| {
-        m.write_ranges(job.slot, job.kind, change, &backup, |b, _| {
+        let confirm = |b: &ConfigImage, _: &ConfigImage| {
             before = Some(b.clone());
             true
-        })
+        };
+        let slot = job.slot;
+        match job.kind {
+            Kind::Buttons => m.write_buttons(slot, wanted.buttons(slot), &backup, confirm),
+            kind => {
+                let (section, pair) = if kind == Kind::Sticks {
+                    (RangeSection::Sticks, wanted.sticks(slot))
+                } else {
+                    (RangeSection::Triggers, wanted.triggers(slot))
+                };
+                let change = RangeChange::Set {
+                    left: Some(pair.left),
+                    right: Some(pair.right),
+                };
+                m.write_ranges(slot, section, change, &backup, confirm)
+            }
+        }
     });
     let report = match report {
         Ok(Some(r)) => r,
@@ -173,7 +227,7 @@ fn same_settings(a: &ConfigImage, b: &ConfigImage) -> bool {
     a.as_bytes()[..0x0c] == b.as_bytes()[..0x0c] && a.as_bytes()[0x10..] == b.as_bytes()[0x10..]
 }
 
-fn same_record(a: &ConfigImage, b: &ConfigImage, kind: RangeSection, slot: usize) -> bool {
+fn same_record(a: &ConfigImage, b: &ConfigImage, kind: Kind, slot: usize) -> bool {
     let range = kind.section().range(slot);
     a.as_bytes()[range.clone()] == b.as_bytes()[range]
 }
@@ -189,8 +243,9 @@ fn show_link(ui: &AppWindow, st: &State) {
         (Some(a), Some(b)) => is_linked(st) && !same_record(a, b, kind, st.slot),
         _ => false,
     };
-    ui.set_can_revert_sticks(differs(RangeSection::Sticks));
-    ui.set_can_revert_triggers(differs(RangeSection::Triggers));
+    ui.set_can_revert_sticks(differs(Kind::Sticks));
+    ui.set_can_revert_triggers(differs(Kind::Triggers));
+    ui.set_can_revert_buttons(differs(Kind::Buttons));
 }
 
 type Outcome = Arc<Mutex<Option<Written>>>;
@@ -204,37 +259,23 @@ fn start_next(ui: &AppWindow, st: &mut State, outcome: &Outcome) {
         let (Some(img), Some(controller)) = (&st.image, &st.controller) else {
             return;
         };
-        let change = match (&st.baseline, job.revert) {
-            (Some(base), true) => RangeChange::FromImage(Box::new(base.clone())),
+        let wanted = match (&st.baseline, job.revert) {
+            (Some(base), true) => base.clone(),
             (None, true) => continue,
-            (_, false) => {
-                if same_record(img, controller, job.kind, job.slot) {
-                    continue;
-                }
-                let pair = job.kind.get(img, job.slot);
-                RangeChange::Set {
-                    left: Some(pair.left),
-                    right: Some(pair.right),
-                }
-            }
+            (_, false) => img.clone(),
         };
+        if same_record(&wanted, controller, job.kind, job.slot) {
+            continue;
+        }
         // `loading` keeps a synchronisation from starting during the write.
         ui.set_loading(true);
         ui.set_writing(true);
         let (weak, out) = (ui.as_weak(), outcome.clone());
         std::thread::spawn(move || {
-            *out.lock().unwrap() = Some(write_ranges(job, change));
+            *out.lock().unwrap() = Some(write_job(job, wanted));
             let _ = weak.upgrade_in_event_loop(|ui| ui.invoke_write_finished());
         });
         return;
-    }
-}
-
-fn section_of(name: &str) -> RangeSection {
-    if name == "triggers" {
-        RangeSection::Triggers
-    } else {
-        RangeSection::Sticks
     }
 }
 
@@ -242,7 +283,7 @@ fn init_writing(ui: &AppWindow, st: &Shared) {
     let outcome: Outcome = Arc::default();
 
     let (weak, s, out) = (ui.as_weak(), st.clone(), outcome.clone());
-    ui.on_apply_ranges(move |name| {
+    ui.on_apply_section(move |name| {
         let Some(ui) = weak.upgrade() else { return };
         let mut st = s.borrow_mut();
         if !is_linked(&st) || st.controller.is_none() {
@@ -255,7 +296,7 @@ fn init_writing(ui: &AppWindow, st: &Shared) {
         }
         let job = Job {
             slot: st.slot,
-            kind: section_of(&name),
+            kind: Kind::from_name(&name),
             revert: false,
         };
         // The values are read when the write starts, so one entry is enough.
@@ -267,16 +308,15 @@ fn init_writing(ui: &AppWindow, st: &Shared) {
     });
 
     let (weak, s, out) = (ui.as_weak(), st.clone(), outcome.clone());
-    ui.on_revert_ranges(move |name| {
+    ui.on_revert_section(move |name| {
         let Some(ui) = weak.upgrade() else { return };
         let mut st = s.borrow_mut();
-        let (slot, kind) = (st.slot, section_of(&name));
-        let Some(old) = st.baseline.as_ref().map(|b| kind.get(b, slot)) else {
+        let (slot, kind) = (st.slot, Kind::from_name(&name));
+        let st_ref = &mut *st;
+        let (Some(base), Some(img)) = (&st_ref.baseline, st_ref.image.as_mut()) else {
             return;
         };
-        if let Some(img) = st.image.as_mut() {
-            kind.set(img, slot, old);
-        }
+        kind.copy(base, img, slot);
         st.queue.retain(|j| (j.slot, j.kind) != (slot, kind));
         st.queue.push_back(Job {
             slot,
@@ -307,10 +347,9 @@ fn init_writing(ui: &AppWindow, st: &Shared) {
             Some(message) => {
                 // Show what the controller really has.
                 st.queue.retain(|j| (j.slot, j.kind) != (slot, kind));
-                if let Some(old) = st.controller.as_ref().map(|c| kind.get(c, slot))
-                    && let Some(img) = st.image.as_mut()
-                {
-                    kind.set(img, slot, old);
+                let st_ref = &mut *st;
+                if let (Some(controller), Some(img)) = (&st_ref.controller, st_ref.image.as_mut()) {
+                    kind.copy(controller, img, slot);
                 }
                 show_slot(&ui, &st);
                 status(&ui, message, true);
@@ -511,13 +550,14 @@ fn active_for(code: u32) -> Vec<bool> {
 
 /// Printed name of the inputs that have no default function: the small extra
 /// bumpers L4/R4 and the two back paddles (the product page lists both).
-/// Which slot is which is a guess until a capture confirms it (TODO.md 2.4).
+/// Order from the official app (`AxisMappingSetting.getKeyMapString`: P1 = PR,
+/// P2 = PL, P3 = L4, P4 = R4; table slots 18..21 are P1..P4).
 fn tag_for(index: usize) -> &'static str {
     match index {
-        18 => "L4",
-        19 => "R4",
-        20 => "PL",
-        21 => "PR",
+        18 => "PR",
+        19 => "PL",
+        20 => "L4",
+        21 => "R4",
         _ => "",
     }
 }
@@ -866,6 +906,8 @@ pub fn init(ui: &AppWindow) {
         set_button(img, slot, index, code);
         ui.set_profile_dirty(true);
         show_slot(&ui, &st);
+        drop(st);
+        ui.invoke_apply_section("buttons".into());
     });
 
     let (weak, s) = (ui.as_weak(), st.clone());
@@ -882,6 +924,8 @@ pub fn init(ui: &AppWindow) {
         set_button(img, slot, row, toggle_bit(now, bit));
         ui.set_profile_dirty(true);
         show_slot(&ui, &st);
+        drop(st);
+        ui.invoke_apply_section("buttons".into());
     });
 
     let (weak, s) = (ui.as_weak(), st);
@@ -896,6 +940,8 @@ pub fn init(ui: &AppWindow) {
         set_button(img, slot, row.max(0) as usize, code);
         ui.set_profile_dirty(true);
         show_slot(&ui, &st);
+        drop(st);
+        ui.invoke_apply_section("buttons".into());
     });
 }
 

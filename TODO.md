@@ -13,7 +13,7 @@ no controle real**. Por isso o terminal só oferece comandos de leitura.
 - [x] Tabela de botões **explicada** com o REA (2026-12-07): Home e R2 usam bits trocados (`0x20000`=Home, `0x8000`=R2) e o padrão do modo 3 é A B X Y. Detalhes em `docs/protocol/ultimate2.md`. Falta saber se P1/P2 (posições 18/19) = R3/L3 é padrão de fábrica.
 - [ ] **Sincronização ao abrir** (feita, falta você testar): o app mostra `~/.local/share/open-8bitdo/ultima-leitura.bin` na hora e lê o controle em segundo plano (~1 s), com spinner. "Salvar" sobre esse arquivo grava em `meu-perfil.bin` (a leitura sobrescreve o cache). Sem controle, mostra o último perfil. Ideia futura: um cache por controle (vários controles).
 - [ ] Testar o app com o mouse: "Procurar…", "Combinar botões", vista Traseira (L4/R4/PL/PR), corpo claro/grafite.
-- [ ] Botões extras: a ordem 18=L4, 19=R4, 20=PL, 21=PR é suposição (item 2.4).
+- [x] Botões extras: a ordem é 18=PR, 19=PL, 20=L4, 21=R4 (app oficial, `getKeyMapString`); de fábrica PR=R3 e PL=L3. Falta conferir apertando os botões.
 - Regra: nada de gravar no controle pela CLI até a leitura ser confirmada no hardware (itens 2.3 a 2.5).
 - Nunca versionar nada de `ref/` (binários, imagens, firmware da 8BitDo).
 
@@ -150,7 +150,7 @@ por USB, ou outro PC com Windows.
   - confirmar a faixa da vibração (0 a 200% é suposição) e o que "início" e
     "fim" significam nos analógicos e gatilhos;
   - [x] "Ler do controle" (tela inicial; guarda cópia em `~/.local/share/open-8bitdo/`). Falta testar com o mouse;
-  - [x] Gravação automática como no original: analógicos e gatilhos (testados pela interface com eventos sintéticos e releitura do controle; o **efeito físico nos gatilhos não foi conferido**) são gravados ao soltar o controle deslizante, com backup, releitura e "Voltar ao que era ao abrir". Início limitado a 50% e fim 10% acima dele. As telas mostram o analógico/gatilho ao vivo. Teste de ponta a ponta: `O8_SCRIPT` (ver `app/src/dev_snapshot.rs`). Depois: botões (o original grava ao escolher a função), vibração, chaves "special", nome, luzes;
+  - [x] Gravação automática como no original: analógicos e gatilhos (testados pela interface com eventos sintéticos e releitura do controle; o **efeito físico nos gatilhos não foi conferido**) são gravados ao soltar o controle deslizante, com backup, releitura e "Voltar ao que era ao abrir". Início limitado a 50% e fim 10% acima dele. As telas mostram o analógico/gatilho ao vivo. Teste de ponta a ponta: `O8_SCRIPT` (ver `app/src/dev_snapshot.rs`). Botões também (gravam ao escolher a função; escolher, combinar, restaurar e voltar testados pela interface em 2026-12-12; **falta conferir o efeito apertando o botão**, e os extras da vista Traseira). Depois: vibração, chaves "special", nome, luzes;
   - testar com o mouse a janela de "Procurar…" (só foi compilada; os prints não
     abrem janelas do sistema) e lembrar a escolha de corpo claro/grafite entre usos.
 - [ ] **Macros e temas**: ainda não foram analisados. Funções do app oficial:

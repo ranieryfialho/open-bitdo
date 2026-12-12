@@ -160,8 +160,9 @@ export component AppWindow inherits Window {
     in property <bool> linked;
     in property <bool> can-revert-sticks;
     in property <bool> can-revert-triggers;
-    callback apply-ranges(string);
-    callback revert-ranges(string);
+    in property <bool> can-revert-buttons;
+    callback apply-section(string);
+    callback revert-section(string);
     callback synced();
     callback write-finished();
     in property <bool> needs-permission;
@@ -454,7 +455,6 @@ export component AppWindow inherits Window {
                     }
                 }
                 Text { text: @tr("Aperte os botões e mexa nos analógicos do controle: o botão correspondente acende em verde."); color: Theme.dim; font-size: 12px; horizontal-alignment: center; }
-                if profile-status != "": Text { text: profile-status; color: profile-error ? Theme.danger : Theme.faint; font-size: 12px; }
             }
 
             if page == 3 && profile-loaded: InfoPage { vertical-stretch: 1; title: @tr("Macros"); icon: 2; info: form.macro-info; }
@@ -469,7 +469,7 @@ export component AppWindow inherits Window {
                     else { root.form.stick-r0 = a; root.form.stick-r1 = b; }
                     root.form-changed("sticks");
                 }
-                commit => { root.apply-ranges("sticks"); }
+                commit => { root.apply-section("sticks"); }
                 live: root.live-sticks;
             }
             if page == 5 && profile-loaded: RangesPage {
@@ -483,10 +483,10 @@ export component AppWindow inherits Window {
                     else { root.form.trig-r0 = a; root.form.trig-r1 = b; }
                     root.form-changed("triggers");
                 }
-                commit => { root.apply-ranges("triggers"); }
+                commit => { root.apply-section("triggers"); }
                 live: root.live-triggers;
             }
-            if (page == 4 || page == 5) && profile-loaded: HorizontalLayout {
+            if (page == 2 || page == 4 || page == 5) && profile-loaded: HorizontalLayout {
                 spacing: 12px;
                 Text {
                     horizontal-stretch: 1;
@@ -497,10 +497,10 @@ export component AppWindow inherits Window {
                     wrap: word-wrap;
                     vertical-alignment: center;
                 }
-                if page == 4 ? can-revert-sticks : can-revert-triggers: GhostButton {
+                if page == 2 ? can-revert-buttons : page == 4 ? can-revert-sticks : can-revert-triggers: GhostButton {
                     text: @tr("Voltar ao que era ao abrir");
                     width: 220px;
-                    clicked => { root.revert-ranges(page == 4 ? "sticks" : "triggers"); }
+                    clicked => { root.revert-section(page == 2 ? "buttons" : page == 4 ? "sticks" : "triggers"); }
                 }
             }
 
