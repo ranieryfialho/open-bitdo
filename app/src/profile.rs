@@ -713,7 +713,7 @@ fn read_from_controller() -> Result<PathBuf, String> {
     let image = manager.read_config().map_err(|e| match e {
         Error::Disconnected => "Nenhum controle 8BitDo encontrado.".to_string(),
         Error::Timeout => {
-            "O controle não respondeu à leitura. Conecte por cabo USB e tente de novo.".to_string()
+            "O controle não respondeu à leitura. Use o cabo ou o receptor 2.4G, com o controle ligado, e tente de novo.".to_string()
         }
         other => other.to_string(),
     })?;

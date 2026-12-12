@@ -375,3 +375,13 @@ KEY_P1 (0x2000000) `PR`, P2 (0x4000000) `PL`, P3 (0x200000) `L4`, P4
 (0x40000000) `R4`, and `readkey_map` fills slots 18..21 with P1..P4. The factory
 table of a real controller holds R3 in slot 18 and L3 in slot 19, which fits
 PR->R3 and PL->L3, with L4 and R4 unmapped. Not checked by pressing the buttons.
+
+### 2.4G receiver (2026-12-12)
+
+**Confirmed.** With the cable unplugged and the controller on, the receiver
+enumerates as 2dc8:**310b** (same ID and interfaces as the cable) and the
+configuration read and section writes work there with `Framing::Direct`
+(sticks write+undo, button table write+undo, read back). With no controller
+connected the receiver shows as 2dc8:6013 and does not answer. This replaces the
+earlier note that reading failed over the receiver. Some earlier "USB cable"
+results may have gone through the receiver. Bluetooth is untested.

@@ -8,7 +8,7 @@ Ultimate 2 e a forma de ler e gravar já estão no código, mas **nada foi testa
 no controle real**. Por isso o terminal só oferece comandos de leitura.
 
 **Lembretes rápidos**
-- [x] 2026-12-07: leitura de perfis **confirmada** no Ultimate 2 Wireless (USB, PID 0x310b, interface 2, `ff7a`, enquadramento Direct). Cópia em `~/open-8bitdo-backup/u2-original.bin`. `KNOWN_PIDS` já tem o 0x310b. Falta: bateria (sem resposta) e receptor/Bluetooth.
+- [x] 2026-12-07: leitura de perfis **confirmada** no Ultimate 2 Wireless (USB, PID 0x310b, interface 2, `ff7a`, enquadramento Direct). Cópia em `~/open-8bitdo-backup/u2-original.bin`. `KNOWN_PIDS` já tem o 0x310b. Falta: bateria (sem resposta) e Bluetooth. **Receptor 2.4G confirmado** em 2026-12-12 (ler e gravar; aparece como 0x310b).
 - [ ] **Feedback ao vivo** (`app/src/live.rs`): agora acende pela posição física que o kernel informa (confirmado em 2026-12-07: baixo=SOUTH, direita=EAST, esquerda=WEST, cima=NORTH), sem usar a tabela de botões do perfil. Testar de novo com o controle. L4/R4/PL/PR e Menu não aparecem no evdev.
 - [x] Tabela de botões **explicada** com o REA (2026-12-07): Home e R2 usam bits trocados (`0x20000`=Home, `0x8000`=R2) e o padrão do modo 3 é A B X Y. Detalhes em `docs/protocol/ultimate2.md`. Falta saber se P1/P2 (posições 18/19) = R3/L3 é padrão de fábrica.
 - [ ] **Sincronização ao abrir** (feita, falta você testar): o app mostra `~/.local/share/open-8bitdo/ultima-leitura.bin` na hora e lê o controle em segundo plano (~1 s), com spinner. "Salvar" sobre esse arquivo grava em `meu-perfil.bin` (a leitura sobrescreve o cache). Sem controle, mostra o último perfil. Ideia futura: um cache por controle (vários controles).
