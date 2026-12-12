@@ -142,7 +142,7 @@ export component MotionPage inherits VerticalLayout {
                 Text { text: @tr("Clique no quadro para voltar ao centro."); color: Theme.faint; font-size: 12px; horizontal-alignment: center; }
             }
             Text {
-                text: @tr("Aqui o movimento vem convertido em analógico. Para o movimento bruto, ligue o controle com B + Home.");
+                text: @tr("Aqui o movimento vem convertido em analógico. Para o movimento bruto, ligue o controle com B + Home ou conecte por Bluetooth.");
                 color: Theme.dim;
                 font-size: 12px;
                 wrap: word-wrap;
@@ -164,7 +164,7 @@ export component NativeMotionPage inherits VerticalLayout {
     alignment: start;
 
     Card {
-        title: @tr("Giroscópio bruto (modo D-input)");
+        title: @tr("Giroscópio bruto (Bluetooth ou D-input)");
         subtitle: @tr("Gire o controle como se mirasse. É este movimento que a Steam recebe.");
         HorizontalLayout {
             alignment: center;
@@ -179,7 +179,7 @@ export component NativeMotionPage inherits VerticalLayout {
         Text { text: @tr("Clique no quadro para voltar ao centro."); color: Theme.faint; font-size: 12px; horizontal-alignment: center; }
     }
     Text {
-        text: @tr("Neste modo o app só lê o controle. Para configurar, desligue-o e ligue apenas com o botão Home.");
+        text: @tr("Neste modo o app só lê o controle. Para configurar, use o cabo ou o receptor 2.4G e ligue apenas com o botão Home.");
         color: Theme.warn;
         font-size: 12px;
         wrap: word-wrap;

@@ -9,7 +9,7 @@ env_args=(); file=()
 for a in "$@"; do case $a in O8_*) env_args+=("$a");; *) file=("$a");; esac; done
 ppm=$(mktemp --suffix=.ppm)
 env "${env_args[@]}" O8_SNAPSHOT="$ppm" SLINT_BACKEND=winit-software \
-  "$(dirname "$0")/../target/debug/open-8bitdo" "${file[@]}"
+  "$(dirname "$0")/../target/debug/open-bitdo" "${file[@]}"
 python3 - "$ppm" "$out" <<'PY'
 import sys, zlib, struct
 d = open(sys.argv[1], 'rb').read()

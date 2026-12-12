@@ -103,7 +103,7 @@ REA extracted the .NET single-file bundle (`extract-artifact`) and inspected
 is no vendor battery command to copy. Remaining routes, to test on hardware:
 
 1. **Kernel**: in Switch mode over Bluetooth, `hid-nintendo` reports battery
-   under `/sys/class/power_supply`. open-8bitdo already reads that (`o8 battery`).
+   under `/sys/class/power_supply`. open-bitdo already reads that (`o8 battery`).
    In XInput mode, `xpad` may do the same for some dongles. Unverified for the Ultimate 2.
 2. **Input reports**: the level may be inside the normal gamepad report
    (Switch Pro reports carry a battery nibble). Needs a capture.
@@ -230,7 +230,7 @@ Commands 6 and 7 are sent as a bare header (no CRC, all other fields 0).
 
 Read requests carry no real data, but the official code still sends `length`
 bytes from an uninitialised stack buffer as payload (MSVC debug builds fill it
-with 0xCC), CRC included. open-8bitdo sends the same 0xCC bytes.
+with 0xCC), CRC included. open-bitdo sends the same 0xCC bytes.
 
 ### Sequences
 

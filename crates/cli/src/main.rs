@@ -120,7 +120,7 @@ enum WriteCmd {
         #[arg(long)]
         from_file: Option<PathBuf>,
         /// Where to save the image read before writing.
-        /// Default: ~/.local/share/open-8bitdo/backups/antes-sticks-<slot>-<time>.bin
+        /// Default: ~/.local/share/open-bitdo/backups/antes-sticks-<slot>-<time>.bin
         #[arg(long)]
         backup: Option<PathBuf>,
         /// Do not ask for confirmation.
@@ -165,7 +165,7 @@ fn default_backup(slot: usize) -> Result<PathBuf> {
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
     Ok(base
-        .join("open-8bitdo/backups")
+        .join("open-bitdo/backups")
         .join(format!("antes-sticks-{slot}-{secs}.bin")))
 }
 
@@ -453,7 +453,7 @@ fn describe(report: &BatteryReport) -> String {
         }
         BatteryReport::NoPermission { path } => {
             format!(
-                "no permission to open {path}. Install the udev rule: packaging/udev/60-open-8bitdo.rules"
+                "no permission to open {path}. Install the udev rule: packaging/udev/60-open-bitdo.rules"
             )
         }
         BatteryReport::Unavailable { reason } => format!("unavailable ({reason})"),

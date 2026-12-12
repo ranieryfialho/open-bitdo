@@ -1,4 +1,4 @@
-# Pendências do open-8bitdo
+# Pendências do Open BitDo
 
 O que falta, em ordem. Atualizado em 2026-12-12.
 Os detalhes técnicos estão em [docs/protocol/ultimate2.md](docs/protocol/ultimate2.md).
@@ -19,9 +19,9 @@ giroscópio e nome, cria e apaga perfis e mostra a bateria.
 
 ## 2. Publicação
 
-- [ ] Decidir o nome: o repositório é `open-bitdo` e o projeto é `open-8bitdo`.
+- [ ] Decidir o nome: o repositório é `open-bitdo` e o projeto é `open-bitdo`.
   Se renomear o repositório, atualizar as URLs (Cargo.toml, nfpm, PKGBUILD, metainfo).
-- [ ] Escolher o ID final do app (hoje `io.github.open8bitdo.Open8BitDo`; o padrão do
+- [ ] Escolher o ID final do app (hoje `io.github.ranieryfialho.OpenBitDo`; o padrão do
   Flathub seria `io.github.ranieryfialho.…`) e renomear os arquivos em
   `packaging/` e no `Makefile`.
 - [ ] Criar a primeira release (tag `v*`). O `release.yml` nunca rodou.

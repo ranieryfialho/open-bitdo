@@ -20,18 +20,23 @@ impl Model {
     pub const KNOWN_PIDS: &'static [(u16, Model, Connection)] =
         &[(0x310b, Model::Ultimate2, Connection::Usb)];
 
-    /// Product IDs from the official software's `VIDPID` table, not yet seen
-    /// on Linux: they identify the model but stay `confirmed = false`.
-    /// 0x6012 is `PID_Ultimate2`, 0x6013 `PID_Ultimate2RR` (probably the
-    /// 2.4G receiver).
-    pub const REFERENCE_PIDS: &'static [(u16, Model)] =
-        &[(0x6012, Model::Ultimate2), (0x6013, Model::Ultimate2)];
+    /// The Ultimate 2 as a plain gamepad: Bluetooth, or D-input on USB/2.4G
+    /// (seen on 2026-12-12). The connection comes from the bus.
+    pub const GAMEPAD_PID: u16 = 0x6012;
+
+    /// Product IDs from the official software's `VIDPID` table that do not
+    /// identify a controller we have seen: `confirmed = false`. 0x6013 is the
+    /// 2.4G receiver with no controller on it.
+    pub const REFERENCE_PIDS: &'static [(u16, Model)] = &[(0x6013, Model::Ultimate2)];
 
     /// Identify a model from its IDs, falling back to the product string.
     /// The name fallback is a heuristic and is reported as such by `confirmed = false`.
     pub fn identify(product_id: u16, product_name: Option<&str>) -> (Model, bool) {
         if let Some((_, model, _)) = Self::KNOWN_PIDS.iter().find(|(pid, ..)| *pid == product_id) {
             return (*model, true);
+        }
+        if product_id == Self::GAMEPAD_PID {
+            return (Model::Ultimate2, true);
         }
         if let Some((_, model)) = Self::REFERENCE_PIDS
             .iter()
@@ -129,7 +134,8 @@ mod tests {
             Model::identify(0x2, Some("8BitDo Ultimate 2C Wired Controller")),
             (Model::Unknown { product_id: 0x2 }, false)
         );
-        assert_eq!(Model::identify(0x6012, None), (Model::Ultimate2, false));
+        assert_eq!(Model::identify(0x6012, None), (Model::Ultimate2, true));
+        assert_eq!(Model::identify(0x6013, None), (Model::Ultimate2, false));
         assert_eq!(
             Model::identify(0x3, None),
             (Model::Unknown { product_id: 0x3 }, false)

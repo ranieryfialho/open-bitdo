@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.ranieryfialho.OpenBitDo</id>
+  <name>Open BitDo</name>
+  <summary>Configure your 8BitDo controller on Linux</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <developer id="io.github.ranieryfialho">
+    <name>Open BitDo contributors</name>
+  </developer>
+  <description>
+    <p>
+      An open-source, community-made manager for the 8BitDo Ultimate 2: profiles,
+      button mapping, sticks, triggers, vibration, macros, lights, motion and
+      battery. The interface is in Portuguese. Not affiliated with 8BitDo.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.ranieryfialho.OpenBitDo.desktop</launchable>
+  <url type="homepage">https://github.com/ranieryfialho/open-bitdo</url>
+  <url type="bugtracker">https://github.com/ranieryfialho/open-bitdo/issues</url>
+  <content_rating type="oars-1.1"/>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <releases>
+    <release version="1.0.0" date="2026-12-12">
+      <description><p>First release: Ultimate 2 over cable, 2.4G receiver and Bluetooth.</p></description>
+    </release>
+  </releases>
+</component>

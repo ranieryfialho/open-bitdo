@@ -100,6 +100,12 @@ pub enum BatteryReport {
     },
 }
 
+/// Started with B held, or over Bluetooth, the Ultimate 2 (0x6012) is only a
+/// gamepad: it has no configuration channel, and must not be sent one.
+fn gamepad_only(d: &DeviceInfo) -> bool {
+    d.product_id == 0x6012 && d.usage_page < 0xff00
+}
+
 /// One physical controller, grouping its HID interfaces.
 #[derive(Debug, Clone)]
 pub struct ControllerSnapshot {
@@ -172,6 +178,7 @@ impl Manager {
             .hid
             .list()?
             .into_iter()
+            .filter(|dev| !gamepad_only(dev))
             .map(|dev| {
                 let reply = self
                     .hid
@@ -191,6 +198,7 @@ impl Manager {
             .hid
             .list()?
             .into_iter()
+            .filter(|dev| !gamepad_only(dev))
             .map(|dev| {
                 let image = self.hid.open(&dev).and_then(|mut t| {
                     // Diagnostic override for unconfirmed PIDs (TODO 2.3).
@@ -218,16 +226,11 @@ impl Manager {
     ) -> Result<T> {
         use o8_protocol::ultimate2::config::{Framing, Session};
         let mut devices = self.hid.list()?;
-        // Started with B held (D-input, 0x6012) the controller is only a
-        // gamepad: it has no configuration channel, and must not be sent one.
-        let gamepad_only = |d: &DeviceInfo| d.product_id == 0x6012 && d.usage_page < 0xff00;
         if devices.iter().any(gamepad_only) {
-            devices.retain(|d| !gamepad_only(d));
+            // A receiver left without a controller (0x6013) is no help here.
+            devices.retain(|d| !gamepad_only(d) && d.product_id != 0x6013);
             if devices.is_empty() {
-                return Err(Error::Protocol(
-                    "the controller is in D-input mode; turn it on with Home only to configure it"
-                        .into(),
-                ));
+                return Err(Error::GamepadOnly);
             }
         }
         // Stable sort: vendor-defined pages first, then the rest as listed.

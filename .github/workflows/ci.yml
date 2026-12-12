@@ -1,28 +1,52 @@
-name: CI
+name: Verificação
+
+# Lint, testes e metadados a cada push na main e em pull requests. Os pacotes ficam no build.yml.
 on:
   push:
-    branches: [main]
+    branches: ["main"]
+    paths-ignore:
+      - "docs/**"
+      - "**.md"
   pull_request:
+  workflow_dispatch:
+
+# Um push novo na mesma branch cancela a verificação anterior.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  check:
+  verificar:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+
       - uses: Swatinem/rust-cache@v2
-      - name: System libraries
-        run: sudo apt-get update && sudo apt-get install -y libfontconfig-dev libxkbcommon-dev
-      - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace
-      - name: Validate desktop metadata
+
+      - name: Bibliotecas do sistema
         run: |
-          sudo apt-get install -y desktop-file-utils appstream
+          sudo apt-get update
+          sudo apt-get install -y libfontconfig-dev libxkbcommon-dev desktop-file-utils appstream
+
+      - name: Formatação
+        run: cargo fmt --all --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Testes
+        run: cargo test --workspace --locked
+
+      - name: Metadados do app
+        run: |
           desktop-file-validate packaging/desktop/*.desktop
           appstreamcli validate --no-net packaging/desktop/*.metainfo.xml

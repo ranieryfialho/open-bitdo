@@ -1307,11 +1307,17 @@ fn save(path: &Path, img: &mut ConfigImage) -> Result<(), String> {
 }
 
 pub fn data_dir() -> Result<PathBuf, String> {
-    std::env::var_os("XDG_DATA_HOME")
+    let share = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| Path::new(&h).join(".local/share")))
-        .map(|d| d.join("open-8bitdo"))
-        .ok_or_else(|| "Sem pasta de dados do usuário.".to_string())
+        .ok_or_else(|| "Sem pasta de dados do usuário.".to_string())?;
+    let dir = share.join("open-bitdo");
+    // The project's former name: take its backups and profiles along.
+    let former = share.join("open-8bitdo");
+    if !dir.exists() && former.is_dir() {
+        let _ = std::fs::rename(&former, &dir);
+    }
+    Ok(dir)
 }
 
 /// Last profiles read from the controller. Opened at start-up so the app is
@@ -1574,7 +1580,7 @@ pub fn init(ui: &AppWindow) {
     });
 }
 
-/// `open-8bitdo FILE` opens a saved profile straight away.
+/// `open-bitdo FILE` opens a saved profile straight away.
 pub fn open_from_args(ui: &AppWindow) {
     if let Some(arg) = std::env::args().nth(1) {
         ui.set_profile_path(arg.clone().into());

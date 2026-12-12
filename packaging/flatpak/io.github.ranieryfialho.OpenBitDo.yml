@@ -1,0 +1,54 @@
+# Flatpak do Open BitDo.
+#
+# Build local (baixa o crates.io durante o build):
+#   make flatpak
+#
+# Para o Flathub, que não permite rede no build, troque `--share=network` por um
+# `cargo-sources.json` gerado com o flatpak-cargo-generator a partir do Cargo.lock.
+id: io.github.ranieryfialho.OpenBitDo
+runtime: org.freedesktop.Platform
+runtime-version: '25.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: open-bitdo
+finish-args:
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  - --device=dri
+  # hidraw nodes; Flatpak has no narrower permission for HID devices.
+  - --device=all
+  # Tray icon (StatusNotifierItem), used by a later version.
+  - --talk-name=org.kde.StatusNotifierWatcher
+  # In-app udev rule setup runs pkexec on the host. Flathub may ask to drop
+  # this and document a manual rule install instead.
+  - --talk-name=org.freedesktop.Flatpak
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+  env:
+    CARGO_HOME: /run/build/open-bitdo/cargo
+  build-args:
+    - --share=network
+modules:
+  - name: open-bitdo
+    buildsystem: simple
+    build-commands:
+      - cargo build --release --locked --workspace
+      - install -Dm755 target/release/open-bitdo /app/bin/open-bitdo
+      - install -Dm755 target/release/o8 /app/bin/o8
+      - install -Dm644 packaging/desktop/io.github.ranieryfialho.OpenBitDo.desktop /app/share/applications/io.github.ranieryfialho.OpenBitDo.desktop
+      - install -Dm644 packaging/desktop/io.github.ranieryfialho.OpenBitDo.metainfo.xml /app/share/metainfo/io.github.ranieryfialho.OpenBitDo.metainfo.xml
+      - install -Dm644 packaging/icons/io.github.ranieryfialho.OpenBitDo.svg /app/share/icons/hicolor/scalable/apps/io.github.ranieryfialho.OpenBitDo.svg
+      - install -Dm644 packaging/udev/60-open-bitdo.rules /app/share/open-bitdo/60-open-bitdo.rules
+    sources:
+      - type: dir
+        path: ../..
+        skip:
+          - target
+          - dist
+          - build-flatpak
+          - .flatpak-builder
+          - repo
+          - ref
+          - refs

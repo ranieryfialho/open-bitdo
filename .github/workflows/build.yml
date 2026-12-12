@@ -1,0 +1,194 @@
+name: Build do app
+
+# Gera os pacotes (.deb, .rpm, Arch, Alpine, AppImage, .tar.gz e Flatpak) e publica cada um
+# direto na Release da tag, no GitHub.
+#   Nova versão: suba "version" em Cargo.toml (workspace.package), a <release> do
+#   packaging/desktop/*.metainfo.xml e o pkgver do PKGBUILD, depois
+#   git tag v1.1.0 && git push --tags      (ou Actions > Run workflow, que só gera os pacotes)
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+# Duas releases ao mesmo tempo disputariam a mesma página de Release.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  NFPM: "2.49.2"
+
+jobs:
+  # A Release é criada antes, para os jobs só anexarem os arquivos (sem corrida para criar a
+  # mesma Release duas vezes).
+  preparar:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: A tag bate com a versão do Cargo.toml?
+        run: test "v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" = "$GITHUB_REF_NAME"
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+
+  # Ubuntu 22.04 (glibc 2.35): o binário roda nas distros dos últimos anos.
+  linux:
+    needs: preparar
+    # Sem tag (Run workflow), "preparar" é pulado e o build roda assim mesmo.
+    if: ${{ !cancelled() && !failure() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    container: ubuntu:22.04
+    permissions:
+      contents: write
+    steps:
+      - name: Dependências do contêiner
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl gcc libc6-dev make git file \
+              binutils pkg-config libfontconfig-dev libxkbcommon-dev desktop-file-utils
+
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: linux-${{ matrix.arch }}
+
+      - name: nfpm e appimagetool
+        run: |
+          case ${{ matrix.arch }} in x86_64) n=x86_64 ;; *) n=arm64 ;; esac
+          curl -fsSL "https://github.com/goreleaser/nfpm/releases/download/v$NFPM/nfpm_${NFPM}_Linux_$n.tar.gz" \
+              | tar -xz -C /usr/local/bin nfpm
+          curl -fsSLo /usr/local/bin/appimagetool \
+              "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-${{ matrix.arch }}.AppImage"
+          chmod +x /usr/local/bin/appimagetool
+
+      - name: Gerar .deb, .rpm, Arch, AppImage e .tar.gz
+        env:
+          # Sem FUSE no contêiner: o appimagetool se extrai e roda.
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: make deb rpm arch appimage tarball ARCH=${{ matrix.arch }}
+
+      - name: Publicar na Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          fail_on_unmatched_files: true
+
+      - name: Guardar como artefato (sem tag)
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: open-bitdo-linux-${{ matrix.arch }}
+          path: dist/*
+          retention-days: 7
+
+  # Alpine usa musl: precisa de um binário próprio.
+  alpine:
+    needs: preparar
+    if: ${{ !cancelled() && !failure() }}
+    runs-on: ubuntu-24.04
+    container: alpine:3.22
+    permissions:
+      contents: write
+    env:
+      # Ligação dinâmica: a interface carrega as bibliotecas gráficas em tempo de execução.
+      RUSTFLAGS: "-C target-feature=-crt-static"
+    steps:
+      - name: Dependências do contêiner
+        run: apk add --no-cache bash curl gcc musl-dev make git tar pkgconf fontconfig-dev libxkbcommon-dev
+
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: alpine
+
+      - name: nfpm
+        run: |
+          curl -fsSL "https://github.com/goreleaser/nfpm/releases/download/v$NFPM/nfpm_${NFPM}_Linux_x86_64.tar.gz" \
+              | tar -xz -C /usr/local/bin nfpm
+
+      - name: Gerar o .apk
+        run: make apk ARCH=x86_64
+
+      - name: Publicar na Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.apk
+          fail_on_unmatched_files: true
+
+      - name: Guardar como artefato (sem tag)
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: open-bitdo-alpine
+          path: dist/*.apk
+          retention-days: 7
+
+  flatpak:
+    needs: preparar
+    if: ${{ !cancelled() && !failure() }}
+    # Direto no runner: a imagem de contêiner do Flathub falha ao atualizar o SDK que já
+    # vem instalado nela ("Invalid cross-device link" no overlay do Docker).
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: flatpak-builder
+        run: |
+          sudo apt-get update
+          # Com os recomendados e o leitor de SVG: sem eles o "appstreamcli compose" do fim do
+          # build não consegue ler o ícone (file-read-error).
+          sudo apt-get install -y flatpak flatpak-builder appstream appstream-compose librsvg2-common
+          flatpak --user remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+
+      - uses: actions/cache@v4
+        with:
+          path: .flatpak-builder
+          key: flatpak-${{ hashFiles('Cargo.lock', 'packaging/flatpak/*.yml') }}
+          restore-keys: flatpak-
+
+      - name: Gerar o .flatpak
+        run: |
+          flatpak-builder --user --install-deps-from=flathub --disable-rofiles-fuse --force-clean \
+              --repo=repo build-flatpak packaging/flatpak/io.github.ranieryfialho.OpenBitDo.yml
+          flatpak build-bundle repo open-bitdo.flatpak io.github.ranieryfialho.OpenBitDo \
+              --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo
+          ls -lh open-bitdo.flatpak
+
+      - name: Publicar na Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: open-bitdo.flatpak
+          fail_on_unmatched_files: true
+
+      - name: Guardar como artefato (sem tag)
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: open-bitdo-flatpak
+          path: open-bitdo.flatpak
+          retention-days: 7

@@ -1,6 +1,6 @@
-# Maintainer: open-8bitdo contributors
-pkgname=open-8bitdo
-pkgver=0.1.0
+# Maintainer: open-bitdo contributors
+pkgname=open-bitdo
+pkgver=1.0.0
 pkgrel=1
 pkgdesc="Manage 8BitDo controllers on Linux"
 arch=('x86_64' 'aarch64')

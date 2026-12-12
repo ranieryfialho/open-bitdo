@@ -1,4 +1,4 @@
-# open-8bitdo
+# Open BitDo
 
 Gerenciador de código aberto para controles 8BitDo no Linux, inspirado no
 *8BitDo Ultimate Software V2* (que só existe para Windows). Projeto da
@@ -22,7 +22,7 @@ Testado em um **8BitDo Ultimate 2 Wireless**, por cabo USB e pelo receptor
 
 As mudanças são gravadas no controle assim que você as faz (as macros, ao clicar
 em **Gravar no controle**). Antes de cada gravação o app guarda uma cópia em
-`~/.local/share/open-8bitdo/backups/`, relê o que gravou e desfaz se não
+`~/.local/share/open-bitdo/backups/`, relê o que gravou e desfaz se não
 conferir. O botão **Voltar ao que era ao abrir** desfaz os ajustes da sessão.
 
 Temas do app oficial, atualização de firmware e Bluetooth não estão
@@ -57,7 +57,7 @@ Para o seu usuário acessar o controle, o app mostra o botão **Configurar
 acesso** (pede a senha uma única vez). À mão, é o mesmo que:
 
 ```sh
-sudo install -m644 packaging/udev/60-open-8bitdo.rules /etc/udev/rules.d/
+sudo install -m644 packaging/udev/60-open-bitdo.rules /etc/udev/rules.d/
 sudo udevadm control --reload && sudo udevadm trigger
 ```
 
@@ -78,7 +78,7 @@ o8 config show u2.bin             # decodifica uma cópia salva, sem o controle
 
 `o8 write` grava analógicos e a memória de macros pelo terminal; leia o
 `--help` de cada comando antes de usar. O app também abre um arquivo `.bin`
-salvo (`open-8bitdo u2.bin`): nesse caso só o arquivo muda, e a primeira
+salvo (`open-bitdo u2.bin`): nesse caso só o arquivo muda, e a primeira
 gravação sobre ele cria uma cópia `.bak`.
 
 ## Compilar a partir do código
@@ -104,7 +104,7 @@ make flatpak    # precisa do flatpak-builder e de packaging/flatpak/cargo-source
 
 Sem OpenGL utilizável (máquinas virtuais, sessões remotas)? O app reinicia
 sozinho com o renderizador por CPU; para forçar:
-`SLINT_BACKEND=winit-software open-8bitdo`.
+`SLINT_BACKEND=winit-software open-bitdo`.
 
 ## Estrutura
 

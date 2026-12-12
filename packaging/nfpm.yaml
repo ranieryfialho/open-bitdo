@@ -1,49 +1,50 @@
 # One description for .deb, .rpm, Arch (.pkg.tar.zst) and Alpine (.apk).
 # Usage: VERSION=0.1.0 NFPM_ARCH=amd64 nfpm package -f packaging/nfpm.yaml -p deb -t dist/
-name: open-8bitdo
+name: open-bitdo
 arch: ${NFPM_ARCH}
 platform: linux
 version: ${VERSION}
 release: 1
 section: utils
 priority: optional
-maintainer: open-8bitdo contributors <https://github.com/ranieryfialho/open-bitdo>
+maintainer: open-bitdo contributors <https://github.com/ranieryfialho/open-bitdo>
 description: |
-  Manage 8BitDo controllers on Linux.
-  Shows connected controllers and their battery level. Not affiliated with 8BitDo.
-vendor: open-8bitdo
+  Configure the 8BitDo Ultimate 2 on Linux.
+  Profiles, button mapping, sticks, triggers, vibration, macros, lights, motion
+  and battery. Not affiliated with 8BitDo.
+vendor: open-bitdo
 homepage: https://github.com/ranieryfialho/open-bitdo
 license: GPL-3.0-or-later
 
 contents:
-  - src: target/release/open-8bitdo
-    dst: /usr/bin/open-8bitdo
+  - src: target/release/open-bitdo
+    dst: /usr/bin/open-bitdo
   - src: target/release/o8
     dst: /usr/bin/o8
-  - src: packaging/udev/60-open-8bitdo.rules
-    dst: /usr/lib/udev/rules.d/60-open-8bitdo.rules
-  - src: packaging/desktop/io.github.open8bitdo.Open8BitDo.desktop
-    dst: /usr/share/applications/io.github.open8bitdo.Open8BitDo.desktop
-  - src: packaging/desktop/io.github.open8bitdo.Open8BitDo.metainfo.xml
-    dst: /usr/share/metainfo/io.github.open8bitdo.Open8BitDo.metainfo.xml
-  - src: packaging/icons/io.github.open8bitdo.Open8BitDo.svg
-    dst: /usr/share/icons/hicolor/scalable/apps/io.github.open8bitdo.Open8BitDo.svg
+  - src: packaging/udev/60-open-bitdo.rules
+    dst: /usr/lib/udev/rules.d/60-open-bitdo.rules
+  - src: packaging/desktop/io.github.ranieryfialho.OpenBitDo.desktop
+    dst: /usr/share/applications/io.github.ranieryfialho.OpenBitDo.desktop
+  - src: packaging/desktop/io.github.ranieryfialho.OpenBitDo.metainfo.xml
+    dst: /usr/share/metainfo/io.github.ranieryfialho.OpenBitDo.metainfo.xml
+  - src: packaging/icons/io.github.ranieryfialho.OpenBitDo.svg
+    dst: /usr/share/icons/hicolor/scalable/apps/io.github.ranieryfialho.OpenBitDo.svg
   - src: LICENSE
-    dst: /usr/share/licenses/open-8bitdo/LICENSE
+    dst: /usr/share/licenses/open-bitdo/LICENSE
 
 scripts:
   postinstall: packaging/scripts/udev-reload.sh
   postremove: packaging/scripts/udev-reload.sh
 
-# fontconfig is linked; xkbcommon, EGL and Wayland are loaded at runtime.
+# fontconfig is linked; xkbcommon, EGL, Wayland and X11 are loaded at runtime.
 overrides:
   deb:
     depends: [libfontconfig1, libxkbcommon0]
-    recommends: [libegl1, libwayland-egl1]
+    recommends: [libegl1, libwayland-egl1, libxkbcommon-x11-0, libx11-6, libxcursor1, libxi6]
   rpm:
     depends: [fontconfig, libxkbcommon]
-    recommends: [mesa-libEGL, libwayland-egl]
+    recommends: [mesa-libEGL, libwayland-egl, libxkbcommon-x11, libX11, libXcursor, libXi]
   archlinux:
-    depends: [fontconfig, libxkbcommon]
+    depends: [fontconfig, libxkbcommon, libxkbcommon-x11, libx11, libxcursor, libxi]
   apk:
-    depends: [fontconfig, libxkbcommon]
+    depends: [fontconfig, libxkbcommon, libgcc]

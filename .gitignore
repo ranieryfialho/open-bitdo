@@ -7,3 +7,6 @@
 # Proprietary reference software: never commit or redistribute.
 /ref
 /refs
+build-flatpak/
+.flatpak-builder/
+repo/

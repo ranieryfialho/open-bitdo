@@ -2958,7 +2958,7 @@ dependencies = [
 
 [[package]]
 name = "o8-cli"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -2968,14 +2968,14 @@ dependencies = [
 
 [[package]]
 name = "o8-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "o8-hid"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "hidapi",
  "o8-core",
@@ -2983,14 +2983,14 @@ dependencies = [
 
 [[package]]
 name = "o8-protocol"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "o8-core",
 ]
 
 [[package]]
 name = "o8-service"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "o8-core",
  "o8-hid",
@@ -3338,8 +3338,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
-name = "open-8bitdo"
-version = "0.1.0"
+name = "open-bitdo"
+version = "1.0.0"
 dependencies = [
  "libc",
  "o8-core",

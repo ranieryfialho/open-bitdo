@@ -1,4 +1,4 @@
-# open-8bitdo
+# Open BitDo
 
 Open-source Linux manager for 8BitDo controllers (Rust workspace + Slint GUI),
 modeled on the Windows-only "8BitDo Ultimate Software V2" v1.38, kept in `ref/`.

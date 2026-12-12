@@ -9,7 +9,12 @@ pub enum Error {
     NotImplemented { feature: &'static str, model: Model },
 
     /// The device node exists but the user cannot open it (missing udev rule).
-    #[error("no permission to open {path}; install the open-8bitdo udev rule")]
+    /// Bluetooth and D-input: the controller is only a gamepad there.
+    #[error(
+        "Por Bluetooth ou no modo D-input o controle não aceita configuração: use o cabo ou o receptor 2.4G e ligue apenas com o botão Home."
+    )]
+    GamepadOnly,
+    #[error("no permission to open {path}; install the open-bitdo udev rule")]
     Permission { path: String },
 
     #[error("device disconnected")]

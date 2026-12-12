@@ -1,4 +1,4 @@
-# open-8bitdo: let the logged-in user talk to 8BitDo controllers over hidraw.
+# open-bitdo: let the logged-in user talk to 8BitDo controllers over hidraw.
 # Installed to /usr/lib/udev/rules.d (packages) or /etc/udev/rules.d (in-app setup).
 # Must sort before 73-seat-late.rules for TAG+="uaccess" to apply.
 

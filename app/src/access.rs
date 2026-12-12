@@ -4,8 +4,8 @@
 use std::io::Write;
 use std::process::{Command, Stdio};
 
-const RULE: &str = include_str!("../../packaging/udev/60-open-8bitdo.rules");
-const TARGET: &str = "/etc/udev/rules.d/60-open-8bitdo.rules";
+const RULE: &str = include_str!("../../packaging/udev/60-open-bitdo.rules");
+const TARGET: &str = "/etc/udev/rules.d/60-open-bitdo.rules";
 
 /// Writes the rule as root through polkit (`pkexec`), then re-triggers udev.
 /// The rule travels on stdin so this also works from inside a Flatpak sandbox.
