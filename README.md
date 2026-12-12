@@ -4,13 +4,13 @@ Gerenciador de código aberto para controles 8BitDo no Linux, inspirado no
 *8BitDo Ultimate Software V2* (que só existe para Windows). Projeto da
 comunidade, **sem vínculo com a 8BitDo**.
 
-Testado em um **8BitDo Ultimate 2 Wireless**. Outros modelos ainda não são
-suportados.
+Testado em um **8BitDo Ultimate 2 Wireless** por **cabo USB, receptor 2.4G e
+Bluetooth**. Outros modelos ainda não são suportados.
 
-| Conexão | Configurar | Bateria | Giroscópio e vibração |
-|---|---|---|---|
-| Cabo USB e receptor 2.4G | ✅ | ✅ | ✅ |
-| Bluetooth | ❌ o controle não aceita | ✅ | ✅ |
+| Conexão | Configurar | Bateria | Botões e analógicos ao vivo | Giroscópio e vibração |
+|---|---|---|---|---|
+| Cabo USB e receptor 2.4G | ✅ | ✅ | ✅ | ✅ |
+| Bluetooth | ❌ o controle não aceita | ✅ | ✅ | ✅ |
 
 ## O que o app faz
 
@@ -25,6 +25,7 @@ suportados.
 | Movimento | Giroscópio como analógico (botão, sensibilidade, zona morta) e alvo para testar |
 | Dispositivos | Controles conectados e nível de bateria |
 
+O app lê o controle assim que ele é ligado, mesmo que já esteja aberto.
 As mudanças são gravadas no controle assim que você as faz (as macros, ao clicar
 em **Gravar no controle**). Antes de cada gravação o app guarda uma cópia em
 `~/.local/share/open-bitdo/backups/`, relê o que gravou e desfaz se não
@@ -106,7 +107,7 @@ make test lint
 make packages   # .deb .rpm .pkg.tar.zst .apk em dist/ (usa nfpm ou podman)
 make appimage   # precisa do appimagetool
 make tarball
-make flatpak    # precisa do flatpak-builder e de packaging/flatpak/cargo-sources.json
+make flatpak    # precisa do flatpak-builder (baixa as dependências durante o build)
 ```
 
 Sem OpenGL utilizável (máquinas virtuais, sessões remotas)? O app reinicia
