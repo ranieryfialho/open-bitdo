@@ -1,14 +1,16 @@
 //! Profile editor: loads a saved configuration image, edits one slot at a
 //! time and writes the file back. The controller is read (`sync`) and, for the
-//! stick ranges only, written after confirmation (`init_writing`).
+//! stick and trigger ranges only, written when a slider is let go, as the
+//! official app does (`init_writing`).
 
 use std::cell::RefCell;
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 use o8_service::u2_image::{self, ButtonMap, FLAG_ENABLED, Range8, RangePair, Rumble, button};
-use o8_service::{ConfigImage, SticksChange, Verdict, u2_image::SLOTS};
+use o8_service::{ConfigImage, RangeChange, RangeSection, Verdict, u2_image::SLOTS};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::live::Snapshot;
@@ -25,6 +27,10 @@ pub fn apply_live(ui: &AppWindow, snap: Snapshot) {
         snap.left.1,
         snap.right.0,
         snap.right.1,
+    ])));
+    ui.set_live_triggers(ModelRc::new(VecModel::from(vec![
+        snap.triggers.0,
+        snap.triggers.1,
     ])));
 }
 
@@ -62,80 +68,67 @@ struct State {
     image: Option<ConfigImage>,
     path: Option<PathBuf>,
     slot: usize,
-    /// What the confirmation dialog on screen will write if accepted.
-    pending: Option<Pending>,
-    /// Slot and backup of the last write made from the app, to undo it.
-    undo: Option<(usize, PathBuf)>,
+    /// Last image known to be in the controller (from a read or a checked write).
+    controller: Option<ConfigImage>,
+    /// What the controller held when the app first read it.
+    baseline: Option<ConfigImage>,
+    /// Writes waiting for the current one (or a synchronisation) to end.
+    queue: VecDeque<Job>,
 }
 
-#[derive(Debug, Clone)]
-enum Pending {
-    Sticks {
-        slot: usize,
-        left: Range8,
-        right: Range8,
-    },
-    Undo {
-        slot: usize,
-        backup: PathBuf,
-    },
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Job {
+    slot: usize,
+    kind: RangeSection,
+    /// Put the baseline back instead of writing what is on screen.
+    revert: bool,
 }
 
 /// Result of a write, handed from the worker thread to the UI thread.
 struct Written {
-    slot: usize,
-    message: String,
-    error: bool,
+    job: Job,
+    /// Message to show; None on success.
+    error: Option<String>,
     /// The image read back, when the controller has the requested values.
     after: Option<ConfigImage>,
-    /// Backup that undoes this write (not set for an undo).
-    undo: Option<PathBuf>,
 }
 
-/// Writes the sticks record of one slot. The service saves a backup first,
-/// reads back afterwards and restores the old bytes if they do not match.
-fn write_sticks(job: Pending) -> Written {
-    let (slot, undoing) = match &job {
-        Pending::Sticks { slot, .. } => (*slot, false),
-        Pending::Undo { slot, .. } => (*slot, true),
-    };
+/// Writes one stick or trigger record. The service saves a backup first, reads
+/// back afterwards and restores the old bytes if they do not match.
+fn write_ranges(job: Job, change: RangeChange) -> Written {
     let fail = |message: String| Written {
-        slot,
-        message,
-        error: true,
+        job,
+        error: Some(message),
         after: None,
-        undo: None,
-    };
-    let change = match job {
-        Pending::Sticks { left, right, .. } => SticksChange::Set {
-            left: Some(left),
-            right: Some(right),
-        },
-        Pending::Undo { backup, .. } => match load(&backup) {
-            Ok(img) => SticksChange::FromImage(Box::new(img)),
-            Err(e) => return fail(e),
-        },
     };
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis());
+    let name = match job.kind {
+        RangeSection::Sticks => "sticks",
+        RangeSection::Triggers => "gatilhos",
+    };
     let backup = match data_dir() {
         Ok(d) => d
             .join("backups")
-            .join(format!("antes-sticks-{slot}-{secs}.bin")),
+            .join(format!("antes-{name}-{}-{secs}.bin", job.slot)),
         Err(e) => return fail(e),
     };
-    let report = o8_service::Manager::new()
-        .and_then(|mut m| m.write_sticks(slot, change, &backup, |_, _| true));
+    let mut before = None;
+    let report = o8_service::Manager::new().and_then(|mut m| {
+        m.write_ranges(job.slot, job.kind, change, &backup, |b, _| {
+            before = Some(b.clone());
+            true
+        })
+    });
     let report = match report {
         Ok(Some(r)) => r,
+        // Already there: the screen and the controller agree.
         Ok(None) => {
             return Written {
-                slot,
-                message: "O controle já está com esses valores.".into(),
-                error: false,
-                after: None,
-                undo: None,
+                job,
+                error: None,
+                after: before,
             };
         }
         Err(e) if e.to_string().contains("is empty") => {
@@ -160,16 +153,9 @@ fn write_sticks(job: Pending) -> Written {
                 let _ = std::fs::write(cache, after.as_bytes());
             }
             Written {
-                slot,
-                message: if undoing {
-                    "Gravação desfeita e conferida."
-                } else {
-                    "Analógicos gravados no controle e conferidos."
-                }
-                .into(),
-                error: false,
+                job,
+                error: None,
                 after: report.after,
-                undo: (!undoing).then_some(backup),
             }
         }
         Verdict::Mismatch { restored: ok, .. } => {
@@ -187,95 +173,168 @@ fn same_settings(a: &ConfigImage, b: &ConfigImage) -> bool {
     a.as_bytes()[..0x0c] == b.as_bytes()[..0x0c] && a.as_bytes()[0x10..] == b.as_bytes()[0x10..]
 }
 
-fn init_writing(ui: &AppWindow, st: &Shared) {
-    let (weak, s) = (ui.as_weak(), st.clone());
-    ui.on_ask_write(move |undo| {
-        let Some(ui) = weak.upgrade() else { return };
-        if ui.get_loading() {
-            return;
-        }
-        let mut st = s.borrow_mut();
-        let (job, text) = if undo {
-            let Some((slot, backup)) = st.undo.clone() else {
-                return;
-            };
-            let text = format!(
-                "Perfil {}: devolver os analógicos ao que eram antes da última gravação.",
-                slot + 1
-            );
-            (Pending::Undo { slot, backup }, text)
-        } else {
-            let slot = st.slot;
-            let Some(img) = st.image.as_ref() else { return };
-            let (left, right) = shown(img.sticks(slot), DEFAULT_STICK);
-            if [left, right]
-                .iter()
-                .any(|r| r.end > DEFAULT_STICK.end || r.start > r.end)
-            {
-                status(&ui, "Faixas inválidas: nada foi gravado.", true);
-                return;
-            }
-            let text = format!(
-                "Perfil {}\nAnalógico esquerdo: {} a {}\nAnalógico direito: {} a {}",
-                slot + 1,
-                left.start,
-                left.end,
-                right.start,
-                right.end
-            );
-            (Pending::Sticks { slot, left, right }, text)
-        };
-        st.pending = Some(job);
-        ui.set_confirm_text(text.into());
-        ui.set_confirm_write(true);
-    });
+fn same_record(a: &ConfigImage, b: &ConfigImage, kind: RangeSection, slot: usize) -> bool {
+    let range = kind.section().range(slot);
+    a.as_bytes()[range.clone()] == b.as_bytes()[range]
+}
 
-    let outcome: Arc<Mutex<Option<Written>>> = Arc::default();
-    let (weak, s, out) = (ui.as_weak(), st.clone(), outcome.clone());
-    ui.on_do_write(move || {
-        let Some(ui) = weak.upgrade() else { return };
-        ui.set_confirm_write(false);
-        if ui.get_loading() {
+/// The open profile is the controller's own (not some other file).
+fn is_linked(st: &State) -> bool {
+    st.path.is_some() && st.path == cache_path().ok()
+}
+
+fn show_link(ui: &AppWindow, st: &State) {
+    ui.set_linked(is_linked(st) && st.controller.is_some());
+    let differs = |kind| match (&st.baseline, &st.controller) {
+        (Some(a), Some(b)) => is_linked(st) && !same_record(a, b, kind, st.slot),
+        _ => false,
+    };
+    ui.set_can_revert_sticks(differs(RangeSection::Sticks));
+    ui.set_can_revert_triggers(differs(RangeSection::Triggers));
+}
+
+type Outcome = Arc<Mutex<Option<Written>>>;
+
+/// Starts the next queued write, if nothing is talking to the controller.
+fn start_next(ui: &AppWindow, st: &mut State, outcome: &Outcome) {
+    if ui.get_loading() {
+        return;
+    }
+    while let Some(job) = st.queue.pop_front() {
+        let (Some(img), Some(controller)) = (&st.image, &st.controller) else {
             return;
-        }
-        let Some(job) = s.borrow_mut().pending.take() else {
-            return;
+        };
+        let change = match (&st.baseline, job.revert) {
+            (Some(base), true) => RangeChange::FromImage(Box::new(base.clone())),
+            (None, true) => continue,
+            (_, false) => {
+                if same_record(img, controller, job.kind, job.slot) {
+                    continue;
+                }
+                let pair = job.kind.get(img, job.slot);
+                RangeChange::Set {
+                    left: Some(pair.left),
+                    right: Some(pair.right),
+                }
+            }
         };
         // `loading` keeps a synchronisation from starting during the write.
         ui.set_loading(true);
         ui.set_writing(true);
-        let (weak, out) = (weak.clone(), out.clone());
+        let (weak, out) = (ui.as_weak(), outcome.clone());
         std::thread::spawn(move || {
-            *out.lock().unwrap() = Some(write_sticks(job));
+            *out.lock().unwrap() = Some(write_ranges(job, change));
             let _ = weak.upgrade_in_event_loop(|ui| ui.invoke_write_finished());
         });
+        return;
+    }
+}
+
+fn section_of(name: &str) -> RangeSection {
+    if name == "triggers" {
+        RangeSection::Triggers
+    } else {
+        RangeSection::Sticks
+    }
+}
+
+fn init_writing(ui: &AppWindow, st: &Shared) {
+    let outcome: Outcome = Arc::default();
+
+    let (weak, s, out) = (ui.as_weak(), st.clone(), outcome.clone());
+    ui.on_apply_ranges(move |name| {
+        let Some(ui) = weak.upgrade() else { return };
+        let mut st = s.borrow_mut();
+        if !is_linked(&st) || st.controller.is_none() {
+            status(
+                &ui,
+                "Mudança só no app: o controle não foi lido ou outro arquivo está aberto.",
+                false,
+            );
+            return;
+        }
+        let job = Job {
+            slot: st.slot,
+            kind: section_of(&name),
+            revert: false,
+        };
+        // The values are read when the write starts, so one entry is enough.
+        if !st.queue.contains(&job) {
+            st.queue.push_back(job);
+        }
+        status(&ui, "", false);
+        start_next(&ui, &mut st, &out);
     });
 
-    let (weak, s) = (ui.as_weak(), st.clone());
+    let (weak, s, out) = (ui.as_weak(), st.clone(), outcome.clone());
+    ui.on_revert_ranges(move |name| {
+        let Some(ui) = weak.upgrade() else { return };
+        let mut st = s.borrow_mut();
+        let (slot, kind) = (st.slot, section_of(&name));
+        let Some(old) = st.baseline.as_ref().map(|b| kind.get(b, slot)) else {
+            return;
+        };
+        if let Some(img) = st.image.as_mut() {
+            kind.set(img, slot, old);
+        }
+        st.queue.retain(|j| (j.slot, j.kind) != (slot, kind));
+        st.queue.push_back(Job {
+            slot,
+            kind,
+            revert: true,
+        });
+        show_slot(&ui, &st);
+        start_next(&ui, &mut st, &out);
+    });
+
+    let (weak, s, out) = (ui.as_weak(), st.clone(), outcome.clone());
     ui.on_write_finished(move || {
         let Some(ui) = weak.upgrade() else { return };
         ui.set_loading(false);
         ui.set_writing(false);
-        let Some(done) = outcome.lock().unwrap().take() else {
+        let Some(done) = out.lock().unwrap().take() else {
             return;
         };
         let mut st = s.borrow_mut();
-        let mut message = done.message;
-        if let Some(after) = done.after {
-            if let Some(img) = st.image.as_mut() {
-                // Show what the controller now has; other edits stay.
-                img.set_sticks(done.slot, after.sticks(done.slot));
-                let dirty = !same_settings(img, &after);
-                ui.set_profile_dirty(dirty);
-                if dirty {
-                    message.push_str(" As outras diferenças continuam só no app.");
+        let Job { slot, kind, .. } = done.job;
+        match done.error {
+            None => {
+                if let Some(after) = done.after {
+                    st.controller = Some(after);
                 }
+                status(&ui, "Gravado no controle.", false);
             }
-            st.undo = done.undo.map(|b| (done.slot, b));
-            ui.set_can_undo(st.undo.is_some());
-            show_slot(&ui, &st);
+            Some(message) => {
+                // Show what the controller really has.
+                st.queue.retain(|j| (j.slot, j.kind) != (slot, kind));
+                if let Some(old) = st.controller.as_ref().map(|c| kind.get(c, slot))
+                    && let Some(img) = st.image.as_mut()
+                {
+                    kind.set(img, slot, old);
+                }
+                show_slot(&ui, &st);
+                status(&ui, message, true);
+            }
         }
-        status(&ui, message, done.error);
+        if let (Some(img), Some(controller)) = (&st.image, &st.controller) {
+            ui.set_profile_dirty(!same_settings(img, controller));
+        }
+        show_link(&ui, &st);
+        start_next(&ui, &mut st, &out);
+    });
+
+    // A synchronisation just read the controller into the cache file.
+    let (weak, s) = (ui.as_weak(), st.clone());
+    ui.on_synced(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let Ok(image) = cache_path().and_then(|p| load(&p)) else {
+            return;
+        };
+        let mut st = s.borrow_mut();
+        st.baseline.get_or_insert_with(|| image.clone());
+        st.controller = Some(image);
+        show_link(&ui, &st);
+        start_next(&ui, &mut st, &outcome);
     });
 }
 
@@ -543,6 +602,7 @@ fn show_slot(ui: &AppWindow, st: &State) {
     ui.set_form(form_for(img, st.slot));
     ui.set_buttons(ModelRc::new(VecModel::from(rows_for(img, st.slot))));
     ui.set_cards(ModelRc::new(VecModel::from(cards_for(img))));
+    show_link(ui, st);
 }
 
 fn status(ui: &AppWindow, text: impl Into<SharedString>, error: bool) {
@@ -649,11 +709,14 @@ pub fn sync(ui: &AppWindow, use_cache: bool) {
             ui.set_loading(false);
             let had_profile = ui.get_profile_loaded();
             match result {
-                Ok(_) if ui.get_profile_dirty() => status(
-                    &ui,
-                    "Há edições não salvas: o perfil do controle não foi recarregado.",
-                    false,
-                ),
+                Ok(_) if ui.get_profile_dirty() => {
+                    status(
+                        &ui,
+                        "Há edições não salvas: o perfil do controle não foi recarregado.",
+                        false,
+                    );
+                    ui.invoke_synced();
+                }
                 Ok(path) => {
                     let page = ui.get_page();
                     let p = path.to_string_lossy().to_string();
@@ -663,6 +726,7 @@ pub fn sync(ui: &AppWindow, use_cache: bool) {
                         ui.set_page(page);
                     }
                     status(&ui, "Sincronizado com o controle.", false);
+                    ui.invoke_synced();
                 }
                 Err(e) if had_profile => {
                     status(&ui, format!("{e} Mostrando o último perfil salvo."), false)
@@ -737,10 +801,11 @@ pub fn init(ui: &AppWindow) {
         } else {
             expand(p.trim())
         };
-        // The cache is rewritten at every synchronisation: save edits elsewhere.
-        let path = match (cache_path(), edits_path()) {
-            (Ok(cache), Ok(edits)) if path == cache => edits,
-            _ => path,
+        // The cache is rewritten at every synchronisation: save edits elsewhere,
+        // and keep the screen linked to the controller.
+        let (path, keep_link) = match (cache_path(), edits_path()) {
+            (Ok(cache), Ok(edits)) if path == cache => (edits, true),
+            _ => (path, false),
         };
         let Some(img) = st.image.as_mut() else { return };
         match save(&path, img) {
@@ -754,7 +819,9 @@ pub fn init(ui: &AppWindow) {
                     ),
                     false,
                 );
-                st.path = Some(path);
+                if !keep_link {
+                    st.path = Some(path);
+                }
             }
             Err(e) => status(&ui, e, true),
         }

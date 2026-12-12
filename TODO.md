@@ -150,7 +150,7 @@ por USB, ou outro PC com Windows.
   - confirmar a faixa da vibração (0 a 200% é suposição) e o que "início" e
     "fim" significam nos analógicos e gatilhos;
   - [x] "Ler do controle" (tela inicial; guarda cópia em `~/.local/share/open-8bitdo/`). Falta testar com o mouse;
-  - [x] "Gravar no controle" **só dos analógicos** (tela Analógicos, com confirmação e "Desfazer gravação"). **Falta você testar no controle.** Depois: gatilhos, vibração, botões e nome, um por vez;
+  - [x] Gravação automática como no original: analógicos e gatilhos (testados pela interface com eventos sintéticos e releitura do controle; o **efeito físico nos gatilhos não foi conferido**) são gravados ao soltar o controle deslizante, com backup, releitura e "Voltar ao que era ao abrir". Início limitado a 50% e fim 10% acima dele. As telas mostram o analógico/gatilho ao vivo. Teste de ponta a ponta: `O8_SCRIPT` (ver `app/src/dev_snapshot.rs`). Depois: botões (o original grava ao escolher a função), vibração, chaves "special", nome, luzes;
   - testar com o mouse a janela de "Procurar…" (só foi compilada; os prints não
     abrem janelas do sistema) e lembrar a escolha de corpo claro/grafite entre usos.
 - [ ] **Macros e temas**: ainda não foram analisados. Funções do app oficial:

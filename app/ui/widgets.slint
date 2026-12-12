@@ -133,6 +133,8 @@ export component RangeSlider inherits Rectangle {
     in property <float> high;
     in property <float> maximum: 100;
     callback edited(float, float);
+    // The pointer was let go: the value is final.
+    callback released();
     height: 28px;
     property <int> dragging: 0;
     property <float> lf: maximum > 0 ? clamp(low / maximum, 0, 1) : 0;
@@ -149,15 +151,19 @@ export component RangeSlider inherits Rectangle {
     TouchArea {
         mouse-cursor: pointer;
         function at() -> float { return clamp((self.mouse-x - 9px) / (root.width - 18px), 0, 1) * root.maximum; }
+        // Changes are written to the controller at once, so keep them usable:
+        // the start stops at half of the travel and the end stays 10% above it
+        // (a start at 100% would leave a stick or trigger dead).
         function apply(v: float) {
-            if root.dragging == 1 { root.edited(min(v, root.high), root.high); }
-            else { root.edited(root.low, max(v, root.low)); }
+            if root.dragging == 1 { root.edited(max(0, min(v, min(root.maximum / 2, root.high - root.maximum / 10))), root.high); }
+            else { root.edited(root.low, min(root.maximum, max(v, root.low + root.maximum / 10))); }
         }
         pointer-event(e) => {
             if e.kind == PointerEventKind.down {
                 root.dragging = abs(at() - root.low) <= abs(at() - root.high) && at() <= root.high ? 1 : 2;
                 apply(at());
             }
+            if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel { root.released(); }
         }
         moved => { if self.pressed { apply(at()); } }
     }

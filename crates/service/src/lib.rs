@@ -9,8 +9,40 @@ use o8_hid::HidBackend;
 pub use o8_protocol::ultimate2::config::{Verdict, WriteReport};
 pub use o8_protocol::ultimate2::image::{self as u2_image, ConfigImage};
 
-/// What to do to the stick ranges of a slot.
-pub enum SticksChange {
+/// The two sections that hold a left/right pair of ranges.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RangeSection {
+    /// 0..=128.
+    Sticks,
+    /// 0..=255.
+    Triggers,
+}
+
+impl RangeSection {
+    pub fn section(self) -> u2_image::Section {
+        match self {
+            RangeSection::Sticks => u2_image::Section::Sticks,
+            RangeSection::Triggers => u2_image::Section::Triggers,
+        }
+    }
+
+    pub fn get(self, img: &ConfigImage, slot: usize) -> u2_image::RangePair {
+        match self {
+            RangeSection::Sticks => img.sticks(slot),
+            RangeSection::Triggers => img.triggers(slot),
+        }
+    }
+
+    pub fn set(self, img: &mut ConfigImage, slot: usize, pair: u2_image::RangePair) {
+        match self {
+            RangeSection::Sticks => img.set_sticks(slot, pair),
+            RangeSection::Triggers => img.set_triggers(slot, pair),
+        }
+    }
+}
+
+/// What to do to the ranges of a slot.
+pub enum RangeChange {
     /// Set the given ranges (the other side stays as it is) and mark the section as customised.
     Set {
         left: Option<u2_image::Range8>,
@@ -190,21 +222,22 @@ impl Manager {
         self.with_session(|s| s.read_image())
     }
 
-    /// Changes the stick ranges of one slot on the controller, and nothing else.
+    /// Changes the stick or trigger ranges of one slot, and nothing else.
     ///
     /// Order: read the image, work out the edit, call `confirm(before, edited)`
     /// (return false to stop), save the whole image read before to `backup`
-    /// (refuses to overwrite a file), write only the sticks record, read
+    /// (refuses to overwrite a file), write only that record, read
     /// everything back and compare. A write that does not read back as sent is
     /// undone. `Ok(None)`: nothing to change, or `confirm` said no.
-    pub fn write_sticks(
+    pub fn write_ranges(
         &mut self,
         slot: usize,
-        change: SticksChange,
+        kind: RangeSection,
+        change: RangeChange,
         backup: &Path,
         confirm: impl FnOnce(&ConfigImage, &ConfigImage) -> bool,
     ) -> Result<Option<WriteReport>> {
-        use u2_image::{FLAG_ENABLED, RangePair, SLOTS, Section};
+        use u2_image::{FLAG_ENABLED, RangePair, SLOTS};
         if slot >= SLOTS {
             return Err(Error::Protocol(format!("slot {slot} does not exist")));
         }
@@ -212,23 +245,23 @@ impl Manager {
             let before = session.read_image()?;
             // An empty slot is all 0xff: changing one side would leave the
             // other out of range. Undo (`FromImage`) is still allowed.
-            if matches!(change, SticksChange::Set { .. }) && !before.slot_in_use(slot) {
+            if matches!(change, RangeChange::Set { .. }) && !before.slot_in_use(slot) {
                 return Err(Error::Protocol(format!(
                     "slot {slot} is empty; there is no profile to change"
                 )));
             }
             let mut edited = before.clone();
-            let now = before.sticks(slot);
+            let now = kind.get(&before, slot);
             let wanted = match change {
-                SticksChange::Set { left, right } => RangePair {
+                RangeChange::Set { left, right } => RangePair {
                     flag: FLAG_ENABLED,
                     left: left.unwrap_or(now.left),
                     right: right.unwrap_or(now.right),
                 },
-                SticksChange::FromImage(other) => other.sticks(slot),
+                RangeChange::FromImage(other) => kind.get(&other, slot),
             };
-            edited.set_sticks(slot, wanted);
-            let range = Section::Sticks.range(slot);
+            kind.set(&mut edited, slot, wanted);
+            let range = kind.section().range(slot);
             if edited.as_bytes()[range.clone()] == before.as_bytes()[range] {
                 return Ok(None);
             }
@@ -246,7 +279,7 @@ impl Manager {
             std::io::Write::write_all(&mut file, before.as_bytes())?;
             file.sync_all()?;
             session
-                .write_section(&before, &edited, Section::Sticks, slot)
+                .write_section(&before, &edited, kind.section(), slot)
                 .map(Some)
         })
     }

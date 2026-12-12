@@ -58,6 +58,8 @@ pub struct Snapshot {
     pub rows: u32,
     pub left: (f32, f32),
     pub right: (f32, f32),
+    /// How far L2 and R2 are pressed, 0..=1.
+    pub triggers: (f32, f32),
 }
 
 #[derive(Default)]
@@ -92,6 +94,10 @@ impl Raw {
             rows,
             left: (unit(self.axes[0]), unit(self.axes[1])),
             right: (unit(self.axes[3]), unit(self.axes[4])),
+            triggers: (
+                (self.axes[2] as f32 / 255.0).clamp(0.0, 1.0),
+                (self.axes[5] as f32 / 255.0).clamp(0.0, 1.0),
+            ),
         }
     }
 
@@ -184,6 +190,7 @@ mod tests {
         r.apply(EV_ABS, ABS_RZ, 200);
         let s = r.snapshot();
         assert_eq!(s.rows, 1 | 1 << 14 | 1 << 7);
+        assert_eq!(s.triggers, (0.0, 200.0 / 255.0));
         r.apply(EV_KEY, 0x130, 0);
         r.apply(EV_ABS, ABS_RZ, 10);
         assert_eq!(r.snapshot().rows, 1 << 14);

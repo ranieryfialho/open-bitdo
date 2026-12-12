@@ -23,8 +23,9 @@ pub fn run(ui: &AppWindow, out: std::path::PathBuf) {
     if let Some(p) = std::env::var("O8_PICK").ok().and_then(|v| v.parse().ok()) {
         ui.set_picking(p);
     }
-    if std::env::var_os("O8_CONFIRM").is_some() {
-        ui.invoke_ask_write(false);
+    if let Ok(script) = std::env::var("O8_SCRIPT") {
+        drive(ui.as_weak(), script, out);
+        return;
     }
     let weak = ui.as_weak();
     let timer = Rc::new(Timer::default());
@@ -35,20 +36,76 @@ pub fn run(ui: &AppWindow, out: std::path::PathBuf) {
         move || {
             let _keep = &t;
             if let Some(ui) = weak.upgrade() {
-                match ui.window().take_snapshot() {
-                    Ok(buf) => {
-                        let mut data =
-                            format!("P6\n{} {}\n255\n", buf.width(), buf.height()).into_bytes();
-                        for px in buf.as_slice() {
-                            data.extend_from_slice(&[px.r, px.g, px.b]);
-                        }
-                        let _ = std::fs::write(&out, data);
-                    }
-                    Err(e) => eprintln!("snapshot failed: {e}"),
-                }
+                save_picture(&ui, &out);
             }
             let _ = slint::quit_event_loop();
         },
     );
     std::mem::forget(timer);
+}
+
+fn save_picture(ui: &AppWindow, out: &std::path::Path) {
+    match ui.window().take_snapshot() {
+        Ok(buf) => {
+            let mut data = format!("P6\n{} {}\n255\n", buf.width(), buf.height()).into_bytes();
+            for px in buf.as_slice() {
+                data.extend_from_slice(&[px.r, px.g, px.b]);
+            }
+            let _ = std::fs::write(out, data);
+        }
+        Err(e) => eprintln!("snapshot failed: {e}"),
+    }
+}
+
+/// End-to-end testing of the real window: `O8_SCRIPT="wait:MS;click:X,Y;
+/// drag:X1,Y1,X2,Y2"` feeds pointer events (logical pixels) and then writes
+/// the picture to `out`.
+fn drive(weak: slint::Weak<AppWindow>, script: String, out: std::path::PathBuf) {
+    use slint::LogicalPosition;
+    use slint::platform::{PointerEventButton, WindowEvent};
+
+    let send = |weak: &slint::Weak<AppWindow>, event: WindowEvent| {
+        let _ = weak.upgrade_in_event_loop(move |ui| ui.window().dispatch_event(event));
+        std::thread::sleep(Duration::from_millis(60));
+    };
+    let button = PointerEventButton::Left;
+    std::thread::spawn(move || {
+        for step in script.split(';') {
+            let Some((what, args)) = step.trim().split_once(':') else {
+                continue;
+            };
+            let n: Vec<f32> = args.split(',').filter_map(|v| v.parse().ok()).collect();
+            match (what, n.as_slice()) {
+                ("wait", [ms]) => std::thread::sleep(Duration::from_millis(*ms as u64)),
+                ("click" | "drag", [x, y, rest @ ..]) => {
+                    let from = LogicalPosition::new(*x, *y);
+                    let to = match rest {
+                        [x, y] => LogicalPosition::new(*x, *y),
+                        _ => from,
+                    };
+                    send(&weak, WindowEvent::PointerMoved { position: from });
+                    send(
+                        &weak,
+                        WindowEvent::PointerPressed {
+                            position: from,
+                            button,
+                        },
+                    );
+                    send(&weak, WindowEvent::PointerMoved { position: to });
+                    send(
+                        &weak,
+                        WindowEvent::PointerReleased {
+                            position: to,
+                            button,
+                        },
+                    );
+                }
+                _ => eprintln!("O8_SCRIPT: bad step {step:?}"),
+            }
+        }
+        let _ = weak.upgrade_in_event_loop(move |ui| {
+            save_picture(&ui, &out);
+            let _ = slint::quit_event_loop();
+        });
+    });
 }

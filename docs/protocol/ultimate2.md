@@ -354,3 +354,11 @@ read afterwards is byte-identical to the one read before the first write.
 instead of 17..128, the stick reaches full output at about half of its travel.
 So `end` is the deflection that already counts as maximum, on a 0..128 scale.
 `start` (presumably the dead zone) is not tested.
+
+### When the official app writes
+
+Derived (REA call edges of `8BitDo Ultimate Software V2.dll`): there is no
+separate "write" step. `SticksView.up` calls `writeSticks`, `TriggerView.up`
+calls `writeTrigger` (both on pointer release), and
+`MappingSettingControllerDelegate` calls `writeMapKey` when a function is
+chosen; the views also call `saveCurrentConfig`.

@@ -4,7 +4,8 @@ use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use o8_core::ChargeState;
 use o8_service::{
-    BatteryReport, BatterySource, ConfigImage, Manager, SticksChange, Verdict, u2_image,
+    BatteryReport, BatterySource, ConfigImage, Manager, RangeChange, RangeSection, Verdict,
+    u2_image,
 };
 
 /// Manage 8BitDo controllers from the terminal.
@@ -173,37 +174,43 @@ fn main() -> Result<()> {
                     let img = ConfigImage::from_bytes(&bytes).with_context(|| {
                         format!("{} is not a configuration image", file.display())
                     })?;
-                    SticksChange::FromImage(Box::new(img))
+                    RangeChange::FromImage(Box::new(img))
                 }
                 None if left.is_none() && right.is_none() => {
                     bail!("give --left and/or --right, or --from-file")
                 }
-                None => SticksChange::Set { left, right },
+                None => RangeChange::Set { left, right },
             };
             let backup = match backup {
                 Some(p) => p,
                 None => default_backup(slot)?,
             };
             let mut asked = false;
-            let outcome = manager.write_sticks(slot, change, &backup, |before, edited| {
-                asked = true;
-                println!("Slot {slot}, sticks:");
-                println!("  now:    {}", describe_sticks(before, slot));
-                println!("  after:  {}", describe_sticks(edited, slot));
-                println!("Backup of the whole image: {}", backup.display());
-                if yes {
-                    return true;
-                }
-                use std::io::{BufRead, IsTerminal, Write};
-                if !std::io::stdin().is_terminal() {
-                    println!("Not a terminal and no --yes: nothing written.");
-                    return false;
-                }
-                print!("This writes to the controller. Type \"write\" to continue: ");
-                let _ = std::io::stdout().flush();
-                let mut line = String::new();
-                std::io::stdin().lock().read_line(&mut line).is_ok() && line.trim() == "write"
-            })?;
+            let outcome = manager.write_ranges(
+                slot,
+                RangeSection::Sticks,
+                change,
+                &backup,
+                |before, edited| {
+                    asked = true;
+                    println!("Slot {slot}, sticks:");
+                    println!("  now:    {}", describe_sticks(before, slot));
+                    println!("  after:  {}", describe_sticks(edited, slot));
+                    println!("Backup of the whole image: {}", backup.display());
+                    if yes {
+                        return true;
+                    }
+                    use std::io::{BufRead, IsTerminal, Write};
+                    if !std::io::stdin().is_terminal() {
+                        println!("Not a terminal and no --yes: nothing written.");
+                        return false;
+                    }
+                    print!("This writes to the controller. Type \"write\" to continue: ");
+                    let _ = std::io::stdout().flush();
+                    let mut line = String::new();
+                    std::io::stdin().lock().read_line(&mut line).is_ok() && line.trim() == "write"
+                },
+            )?;
             match outcome {
                 None if !asked => println!("Already like that: nothing to write."),
                 None => println!("Nothing written."),

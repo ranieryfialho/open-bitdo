@@ -35,6 +35,9 @@ component StickPreview inherits Rectangle {
     in property <float> low;
     in property <float> high;
     in property <float> maximum: 128;
+    // Where the stick is right now, -1..1.
+    in property <float> px: 0;
+    in property <float> py: 0;
     width: 170px;
     height: 170px;
     property <length> full: self.width;
@@ -61,7 +64,11 @@ component StickPreview inherits Rectangle {
     }
     Rectangle { width: 1px; height: full - 20px; background: #ffffff10; }
     Rectangle { height: 1px; width: full - 20px; background: #ffffff10; }
-    Rectangle { width: 10px; height: 10px; border-radius: 5px; background: white; }
+    Rectangle {
+        x: (parent.width - self.width) / 2 + clamp(px, -1, 1) * (full / 2 - 7px);
+        y: (parent.height - self.height) / 2 + clamp(py, -1, 1) * (full / 2 - 7px);
+        width: 12px; height: 12px; border-radius: 6px; background: white;
+    }
 }
 
 // Side view of a trigger's travel: grey before start, accent between start and end.
@@ -69,6 +76,8 @@ component TriggerPreview inherits Rectangle {
     in property <float> low;
     in property <float> high;
     in property <float> maximum: 255;
+    // How far the trigger is pressed right now, 0..1.
+    in property <float> pressed: 0;
     width: 64px;
     height: 170px;
     border-radius: 14px;
@@ -84,6 +93,15 @@ component TriggerPreview inherits Rectangle {
         background: @linear-gradient(180deg, #7b8cff 0%, #b07bff 100%);
         animate y, height { duration: 120ms; }
     }
+    // the physical trigger, from the top down
+    if pressed > 0: Rectangle {
+        x: 4px;
+        width: parent.width - 8px;
+        y: 8px + (parent.height - 16px) * clamp(pressed, 0, 1) - 2px;
+        height: 4px;
+        border-radius: 2px;
+        background: white;
+    }
 }
 
 component SidePanel inherits Card {
@@ -92,22 +110,28 @@ component SidePanel inherits Card {
     in property <float> low;
     in property <float> high;
     in property <float> maximum;
+    // Live input: stick position, or in `now-x` the trigger travel.
+    in property <float> now-x;
+    in property <float> now-y;
     callback edited(float, float);
+    callback released();
     title: side;
     HorizontalLayout {
         spacing: 24px;
         alignment: center;
-        if kind == 0: StickPreview { low: root.low; high: root.high; maximum: root.maximum; }
-        if kind == 1: TriggerPreview { low: root.low; high: root.high; maximum: root.maximum; }
+        if kind == 0: StickPreview { low: root.low; high: root.high; maximum: root.maximum; px: root.now-x; py: root.now-y; }
+        if kind == 1: TriggerPreview { low: root.low; high: root.high; maximum: root.maximum; pressed: root.now-x; }
     }
     RangeSlider {
         low: root.low;
         high: root.high;
         maximum: root.maximum;
         edited(a, b) => { root.edited(Math.round(a), Math.round(b)); }
+        released => { root.released(); }
     }
     HorizontalLayout {
         Stat { label: kind == 0 ? @tr("Zona morta") : @tr("Início"); value: Math.round(low / maximum * 100) + "%"; horizontal-stretch: 1; }
+        if kind == 1: Stat { label: @tr("Apertado agora"); value: Math.round(now-x * 100) + "%"; horizontal-stretch: 1; }
         Stat { label: kind == 0 ? @tr("Alcance máximo") : @tr("Fim"); value: Math.round(high / maximum * 100) + "%"; }
     }
 }
@@ -120,7 +144,9 @@ export component RangesPage inherits VerticalLayout {
     in property <int> l1;
     in property <int> r0;
     in property <int> r1;
+    in property <[float]> live;
     callback edit(string, int, int);
+    callback commit();
     spacing: 16px;
     alignment: start;
     HorizontalLayout {
@@ -141,12 +167,16 @@ export component RangesPage inherits VerticalLayout {
         SidePanel {
             side: kind == 0 ? @tr("Analógico esquerdo") : @tr("Gatilho esquerdo (L2)");
             kind: root.kind; low: root.l0; high: root.l1; maximum: root.maximum;
+            now-x: root.live[0]; now-y: kind == 0 ? root.live[1] : 0;
             edited(a, b) => { root.edit("l", a, b); }
+            released => { root.commit(); }
         }
         SidePanel {
             side: kind == 0 ? @tr("Analógico direito") : @tr("Gatilho direito (R2)");
             kind: root.kind; low: root.r0; high: root.r1; maximum: root.maximum;
+            now-x: kind == 0 ? root.live[2] : root.live[1]; now-y: kind == 0 ? root.live[3] : 0;
             edited(a, b) => { root.edit("r", a, b); }
+            released => { root.commit(); }
         }
     }
 }
@@ -253,7 +283,7 @@ export component WelcomePage inherits VerticalLayout {
             }
             Text { text: @tr("Abra um perfil para começar"); font-size: 24px; font-weight: 700; color: Theme.text; horizontal-alignment: center; }
             Text {
-                text: @tr("Leia a configuração direto do controle (cabo USB) ou abra um arquivo .bin salvo. Por enquanto, só os analógicos podem ser gravados no controle.");
+                text: @tr("Leia a configuração direto do controle (cabo USB) ou abra um arquivo .bin salvo. No controle são gravados só os analógicos e os gatilhos, por enquanto.");
                 color: Theme.dim; wrap: word-wrap; horizontal-alignment: center;
             }
             HorizontalLayout {
