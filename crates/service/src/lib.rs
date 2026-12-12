@@ -210,6 +210,13 @@ impl Manager {
         }
         self.with_session(|session| {
             let before = session.read_image()?;
+            // An empty slot is all 0xff: changing one side would leave the
+            // other out of range. Undo (`FromImage`) is still allowed.
+            if matches!(change, SticksChange::Set { .. }) && !before.slot_in_use(slot) {
+                return Err(Error::Protocol(format!(
+                    "slot {slot} is empty; there is no profile to change"
+                )));
+            }
             let mut edited = before.clone();
             let now = before.sticks(slot);
             let wanted = match change {

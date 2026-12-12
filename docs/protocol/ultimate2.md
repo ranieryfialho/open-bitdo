@@ -337,3 +337,20 @@ type `BasicAdvanceUIData`) and checked against a table read from the controller.
   0x40000000. Unknown whether R3/L3 here is a real default.
 - Evdev on the controller (USB, mode 3): bottom=SOUTH, right=EAST, left=BTN_X
   (0x133), top=BTN_Y (0x134), hat for the d-pad, Z and RZ for the triggers.
+
+### First real section write (USB, PID 0x310b)
+
+**Confirmed.** `cmd 1` (8 bytes at 0xa8, sticks of slot 2) followed by `cmd 6`
+was accepted, and a later read shows the new bytes. Nothing else in the image
+changed. The image CRC field (0xffffffff) was not updated; this does not tell
+whether the firmware checks a CRC on full-image writes. Slot 2 was erased, so
+whether the change affects behaviour was not tested. Over the 2.4G receiver
+(PID 0x6013) the configuration read got no reply with either framing.
+
+Undoing it (writing the old 8 bytes back) was also **Confirmed**: the image
+read afterwards is byte-identical to the one read before the first write.
+
+**Confirmed** effect (USB, active slot 0): with the left stick range at 17..70
+instead of 17..128, the stick reaches full output at about half of its travel.
+So `end` is the deflection that already counts as maximum, on a 0..128 scale.
+`start` (presumably the dead zone) is not tested.

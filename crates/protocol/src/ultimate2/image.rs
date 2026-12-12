@@ -409,6 +409,13 @@ impl ConfigImage {
         self.put_u32(OFF_SLOT_FLAGS + slot * 4, flag);
     }
 
+    /// Whether the slot holds a profile: its marker at 0x000 is the enable
+    /// flag. Cleared slots read 0 and erased ones 0xffffffff.
+    pub fn slot_in_use(&self, slot: usize) -> bool {
+        assert!(slot < SLOTS, "slot {slot} out of range");
+        self.u32_at(slot * 4) == FLAG_ENABLED
+    }
+
     pub fn crc_value(&self) -> u32 {
         self.u32_at(OFF_CRC)
     }
@@ -750,5 +757,16 @@ mod tests {
         );
         assert_eq!(button::describe(button::RS_UP).as_deref(), Some("RS-Up"));
         assert_eq!(button::describe(0), None);
+    }
+
+    #[test]
+    fn slot_marker_tells_if_a_profile_is_there() {
+        let mut bytes = [0xffu8; IMAGE_LEN];
+        bytes[0..4].copy_from_slice(&FLAG_ENABLED.to_le_bytes());
+        bytes[8..12].copy_from_slice(&0u32.to_le_bytes());
+        let img = ConfigImage::from_bytes(&bytes).unwrap();
+        assert!(img.slot_in_use(0));
+        assert!(!img.slot_in_use(1), "erased");
+        assert!(!img.slot_in_use(2), "cleared");
     }
 }
