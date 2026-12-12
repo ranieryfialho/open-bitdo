@@ -469,3 +469,33 @@ interval 0; "until pressed again" is 0xffffffff; a number of times is that
 number; the last two use `interval_ms`. `key_map` is the identity bit of the
 physical button (P1..P4 for the extra ones), and the button table is not
 changed.
+
+### Motion (2026-12-12)
+
+The `sixaxis` record (Derived, `AxisView`): `mapping_type` 1 right stick, 2
+left stick; `trigger_mode` 1 while held, 2 toggle; `keys_map` the identity bit
+of the activation button (one of L1 R1 L2 R2 L3 R3 A B X Y, the d-pad and the
+four extra ones; R2 or L2 by default for right or left); `sensitivity` 1..10;
+`dead_compensate` 0..100. Off is flag 0x20190000 with button 0, trigger 0,
+sensitivity 5, compensation 40, mapping 0. The tested controller had it on:
+right stick while L4 is held. Each option was written and read back
+(Confirmed for the bytes); the effect of the motion itself was not observed.
+
+### D-input mode and the raw motion sensor (2026-12-12)
+
+- **Confirmed** (receiver): turned on with B held, the controller is
+  `2dc8:6012`, one gamepad interface with input report 1 (34 bytes) and output
+  report 5 (rumble). No output report 0x81, so no configuration channel; our
+  read attempt timed out and the controller dropped off right after.
+- Turned on normally it is `0x310b` again.
+- Report (layout from SDL's `SDL_hidapi_8bitdo.c`, gravity and rest values
+  checked here): accelerometer x, y, z as i16 LE from byte 15 (4096 = 1 g),
+  gyroscope x, y, z from byte 21 (32767 = 2000 deg/s). SDL 3 reports both at
+  1000 Hz. The on-screen directions of the app's test page were not checked.
+- Input in the same report (SDL's layout, not checked button by button here):
+  byte 1 hat (0 up, clockwise), 2..5 sticks (centre 0x7f), 6 R2, 7 L2, 8..10
+  buttons (L4/R4 in byte 10, PL/PR in byte 8), byte 14 bits 0..6 battery
+  percent, bit 7 charging. The app does not show the battery yet.
+- Rumble in D-input mode: the kernel exposes no force feedback; output report 5
+  (`05, left, right, 0, 0`, as SDL sends it) on the hidraw node is what drives
+  the motors. In the other mode evdev force feedback works.

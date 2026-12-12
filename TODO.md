@@ -140,7 +140,8 @@ por USB, ou outro PC com Windows.
   ou grafite no desenho do controle, desenho que acompanha o tamanho da janela,
   e o código de print só existe no build de desenvolvimento (`cfg(debug_assertions)`).
 - [ ] **Interface, o que falta:**
-  - editar giroscópio, macros e luzes (hoje são cartões "em breve" com um resumo);
+  - [x] giroscópio, macros e luzes: cada um tem a sua tela (2026-12-12). Giroscópio: modo, ativação, botão, sensibilidade e compensação, testados pela interface e relidos; **falta ver o movimento no controle**;
+  - [x] Giroscópio bruto como no Switch: ligar com B+Home (D-input, 0x6012); a Steam usa o sensor, e a tela Movimento do app mostra um alvo para testar. **Falta o dono conferir as direções**; nesse modo o app só lê. No modo normal a mesma mira aparece, alimentada pelo analógico emulado.
   - "restaurar padrão" para uma seção inteira (não sei qual valor de flag o
     controle espera para "padrão"; por botão já existe);
   - combos: não sei se o controle aceita Turbo junto com um botão, nem Home,

@@ -103,6 +103,7 @@ enum Kind {
     LightDynamic,
     LightHotwheel,
     LightSingle,
+    Motion,
 }
 
 impl Kind {
@@ -115,6 +116,7 @@ impl Kind {
             "light-dynamic" => Kind::LightDynamic,
             "light-hotwheel" => Kind::LightHotwheel,
             "light-single" => Kind::LightSingle,
+            "motion" => Kind::Motion,
             _ => Kind::Sticks,
         }
     }
@@ -129,6 +131,7 @@ impl Kind {
             Kind::LightDynamic => u2_image::Section::LightDynamic,
             Kind::LightHotwheel => u2_image::Section::LightHotwheel,
             Kind::LightSingle => u2_image::Section::LightSingle,
+            Kind::Motion => u2_image::Section::Gyro,
         }
     }
 
@@ -142,6 +145,7 @@ impl Kind {
             Kind::LightDynamic => "luz-dinamica",
             Kind::LightHotwheel => "luz-hotwheel",
             Kind::LightSingle => "luz-personalizada",
+            Kind::Motion => "movimento",
         }
     }
 
@@ -548,7 +552,8 @@ fn write_job(job: Job, wanted: ConfigImage) -> Written {
             Kind::Buttons => m.write_buttons(slot, wanted.buttons(slot), &backup, confirm),
             Kind::Vibration => m.write_rumble(slot, wanted.rumble(slot), &backup, confirm),
             Kind::Name => m.write_name(slot, &wanted.name(slot), &backup, confirm),
-            kind @ (Kind::LightDynamic | Kind::LightHotwheel | Kind::LightSingle) => {
+            kind
+            @ (Kind::LightDynamic | Kind::LightHotwheel | Kind::LightSingle | Kind::Motion) => {
                 m.write_record_from(slot, kind.section(), &wanted, &backup, confirm)
             }
             kind => {
@@ -638,6 +643,7 @@ fn show_link(ui: &AppWindow, st: &State) {
     ui.set_can_revert_buttons(differs(Kind::Buttons));
     ui.set_can_revert_vibration(differs(Kind::Vibration));
     ui.set_can_revert_lights(LIGHT_KINDS.into_iter().any(differs));
+    ui.set_can_revert_motion(differs(Kind::Motion));
 }
 
 type Outcome = Arc<Mutex<Option<Written>>>;
@@ -828,34 +834,112 @@ fn shown(p: RangePair, default: Range8) -> (Range8, Range8) {
     }
 }
 
-fn gyro_info(img: &ConfigImage, slot: usize) -> String {
-    let g = img.gyro(slot);
-    format!(
-        "Giroscópio: {}\nSensibilidade: {}\nCompensação da zona morta: {}",
-        state_label(g.flag),
-        g.sensitivity,
-        g.dead_compensate
-    )
+/// Buttons that can switch the motion sensor on, as the official app lists them.
+const MOTION_BUTTONS: &[(u32, &str)] = &[
+    (0x0020_0000, "L4"),
+    (0x4000_0000, "R4"),
+    (0x0400_0000, "PL"),
+    (0x0200_0000, "PR"),
+    (button::L1, "L1"),
+    (button::R1, "R1"),
+    (button::L2, "L2"),
+    (button::R2, "R2"),
+    (button::L3, "L3"),
+    (button::R3, "R3"),
+    (button::A, "A"),
+    (button::B, "B"),
+    (button::X, "X"),
+    (button::Y, "Y"),
+    (button::UP, "↑"),
+    (button::DOWN, "↓"),
+    (button::LEFT, "←"),
+    (button::RIGHT, "→"),
+];
+
+/// The record for what the motion page shows. `mode` is 0 off, 1 right
+/// stick, 2 left stick; off is stored the way the official app stores it.
+fn motion_record(
+    mode: i32,
+    activation: i32,
+    keys: u32,
+    sensitivity: i32,
+    dead: i32,
+) -> u2_image::Gyro {
+    if mode == 0 {
+        return u2_image::Gyro {
+            flag: u2_image::FLAG_DISABLED,
+            keys_map: 0,
+            trigger_mode: 0,
+            sensitivity: 5,
+            dead_compensate: 40,
+            mapping_type: 0,
+        };
+    }
+    u2_image::Gyro {
+        flag: FLAG_ENABLED,
+        keys_map: match keys {
+            // The official defaults: R2 for the right stick, L2 for the left.
+            0 if mode == 1 => button::R2,
+            0 => button::L2,
+            keys => keys,
+        },
+        trigger_mode: if activation == 2 { 2 } else { 1 },
+        sensitivity: byte(sensitivity, 10).max(1),
+        dead_compensate: byte(dead, 100),
+        mapping_type: if mode == 2 { 2 } else { 1 },
+    }
 }
 
-fn macro_info(img: &ConfigImage, slot: usize) -> String {
-    let m = img.macros(slot);
-    let mut lines = vec![format!("Macros gravadas: {}", m.total)];
-    for (i, r) in m
-        .records
-        .iter()
-        .enumerate()
-        .filter(|(_, r)| r.max_steps > 0)
-    {
-        let end = r.name.iter().position(|&b| b == 0).unwrap_or(r.name.len());
-        lines.push(format!(
-            "{}. {} ({} passos)",
-            i + 1,
-            String::from_utf8_lossy(&r.name[..end]),
-            r.max_steps
-        ));
-    }
-    lines.join("\n")
+fn show_motion(ui: &AppWindow, img: &ConfigImage, slot: usize) {
+    let g = img.gyro(slot);
+    let on = g.flag == FLAG_ENABLED && (1..=2).contains(&g.mapping_type);
+    ui.set_gyro_mode(if on { i32::from(g.mapping_type) } else { 0 });
+    ui.set_gyro_activation(if g.trigger_mode == 2 { 2 } else { 1 });
+    let button = MOTION_BUTTONS.iter().position(|b| b.0 == g.keys_map);
+    ui.set_gyro_button(button.map_or(-1, |i| i as i32));
+    let (sensitivity, dead) = if on {
+        (g.sensitivity.clamp(1, 10), g.dead_compensate.min(100))
+    } else {
+        (5, 40)
+    };
+    ui.set_gyro_sensitivity(i32::from(sensitivity));
+    ui.set_gyro_dead(i32::from(dead));
+}
+
+fn init_motion(ui: &AppWindow, st: &Shared) {
+    ui.set_gyro_buttons(ModelRc::new(VecModel::from(
+        MOTION_BUTTONS
+            .iter()
+            .map(|b| SharedString::from(b.1))
+            .collect::<Vec<_>>(),
+    )));
+    let (weak, s) = (ui.as_weak(), st.clone());
+    ui.on_gyro_changed(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let mut st = s.borrow_mut();
+        let slot = st.slot;
+        let Some(img) = st.image.as_mut() else { return };
+        // A combination set elsewhere has no chip: keep it until one is picked.
+        let keys = usize::try_from(ui.get_gyro_button())
+            .ok()
+            .and_then(|i| MOTION_BUTTONS.get(i))
+            .map_or(img.gyro(slot).keys_map, |b| b.0);
+        let record = motion_record(
+            ui.get_gyro_mode(),
+            ui.get_gyro_activation(),
+            keys,
+            ui.get_gyro_sensitivity(),
+            ui.get_gyro_dead(),
+        );
+        if record == img.gyro(slot) {
+            return;
+        }
+        img.set_gyro(slot, record);
+        ui.set_profile_dirty(true);
+        show_motion(&ui, img, slot);
+        drop(st);
+        ui.invoke_apply_section("motion".into());
+    });
 }
 
 fn light_info(img: &ConfigImage, slot: usize) -> String {
@@ -904,8 +988,6 @@ fn form_for(img: &ConfigImage, slot: usize) -> SlotForm {
         triggers_state: state_label(img.triggers(slot).flag),
         rumble_state: state_label(ru.flag),
         buttons_state: state_label(img.buttons(slot).flag),
-        gyro_info: gyro_info(img, slot).into(),
-        macro_info: macro_info(img, slot).into(),
         light_info: light_info(img, slot).into(),
     }
 }
@@ -1047,6 +1129,9 @@ fn show_slot(ui: &AppWindow, st: &State) {
     ui.set_buttons(ModelRc::new(VecModel::from(rows_for(img, st.slot))));
     ui.set_cards(ModelRc::new(VecModel::from(cards_for(img))));
     show_lights(ui, st);
+    if let Some(img) = &st.image {
+        show_motion(ui, img, st.slot);
+    }
     show_link(ui, st);
 }
 
@@ -1117,6 +1202,9 @@ fn read_from_controller() -> Result<PathBuf, String> {
     let mut manager = o8_service::Manager::new().map_err(|e| e.to_string())?;
     let image = manager.read_config().map_err(|e| match e {
         Error::Disconnected => "Nenhum controle 8BitDo encontrado.".to_string(),
+        Error::Protocol(m) if m.contains("D-input") => {
+            "Controle no modo D-input: para configurar, ligue-o só com o botão Home.".to_string()
+        }
         Error::Timeout => {
             "O controle não respondeu à leitura. Use o cabo ou o receptor 2.4G, com o controle ligado, e tente de novo.".to_string()
         }
@@ -1189,6 +1277,7 @@ pub fn init(ui: &AppWindow) {
     let st: Shared = Rc::default();
     init_writing(ui, &st);
     init_lights(ui, &st);
+    init_motion(ui, &st);
     ui.set_choices(ModelRc::new(VecModel::from(
         CHOICES
             .iter()
@@ -1470,6 +1559,24 @@ mod tests {
         assert_eq!(motor_level(0.43), 0.4);
         assert_eq!(motor_level(1.7), 1.0);
         assert_eq!(motor_level(-1.0), 0.0);
+    }
+
+    #[test]
+    fn motion_record_follows_the_official_app() {
+        let off = motion_record(0, 2, button::A, 9, 90);
+        assert_eq!(off.flag, u2_image::FLAG_DISABLED);
+        assert_eq!(
+            (off.keys_map, off.sensitivity, off.dead_compensate),
+            (0, 5, 40)
+        );
+        let on = motion_record(1, 0, 0, 99, 200);
+        assert_eq!(
+            (on.flag, on.mapping_type, on.trigger_mode),
+            (FLAG_ENABLED, 1, 1)
+        );
+        assert_eq!(on.keys_map, button::R2);
+        assert_eq!((on.sensitivity, on.dead_compensate), (10, 100));
+        assert_eq!(motion_record(2, 2, 0, 0, -3).keys_map, button::L2);
     }
 
     #[test]

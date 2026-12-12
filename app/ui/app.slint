@@ -4,9 +4,10 @@ import { Icon } from "icons.slint";
 import { PrimaryButton, GhostButton, TextField, Card, Pill, Spinner } from "widgets.slint";
 import { PadView, ButtonRow } from "pad.slint";
 import { LightsPage } from "lights.slint";
+import { MotionPage, NativeMotionPage } from "motion.slint";
 import { MacrosPage, MacroRow } from "macros.slint";
 export { MacroRow }
-import { SlotForm, SlotCard, RangesPage, VibrationPage, InfoPage, WelcomePage } from "profile.slint";
+import { SlotForm, SlotCard, RangesPage, VibrationPage, WelcomePage } from "profile.slint";
 
 export { SlotForm, SlotCard, ButtonRow }
 
@@ -196,6 +197,21 @@ export component AppWindow inherits Window {
     in property <bool> can-revert-buttons;
     in property <bool> can-revert-vibration;
     in property <bool> can-revert-lights;
+    in property <bool> can-revert-motion;
+    in-out property <int> gyro-mode;
+    in-out property <int> gyro-activation;
+    in-out property <int> gyro-button;
+    in property <[string]> gyro-buttons;
+    in-out property <int> gyro-sensitivity;
+    in-out property <int> gyro-dead;
+    callback gyro-changed();
+    // Controller started in D-input mode: its raw sensor (app/src/motion.rs).
+    in property <bool> motion-native;
+    in property <float> motion-x;
+    in property <float> motion-y;
+    in property <int> motion-right;
+    in property <int> motion-down;
+    callback motion-center();
     // Lights: the mode is read from and written to the controller directly.
     in property <int> light-mode;
     in property <color> light-color;
@@ -370,7 +386,7 @@ export component AppWindow inherits Window {
                 NavItem { label: @tr("Vibração"); icon: 5; active: page == 6; clicked => { root.page = 6; } }
                 NavItem { label: @tr("Macros"); icon: 2; active: page == 3; clicked => { root.page = 3; } }
                 NavItem { label: @tr("Iluminação"); icon: 6; active: page == 7; clicked => { root.page = 7; } }
-                NavItem { label: @tr("Movimento"); icon: 7; active: page == 8; trailing: @tr("em breve"); clicked => { root.page = 8; } }
+                NavItem { label: @tr("Movimento"); icon: 7; active: page == 8; clicked => { root.page = 8; } }
 
                 Rectangle { vertical-stretch: 1; }
                 NavItem { label: @tr("Dispositivos"); icon: 8; active: page == 0; clicked => { root.page = 0; } }
@@ -617,7 +633,26 @@ export component AppWindow inherits Window {
                 toggle-led(i) => { root.toggle-led(i); }
                 select-group(g) => { root.select-leds(g); }
             }
-            if (page == 2 || page == 4 || page == 5 || page == 6 || page == 7) && profile-loaded: HorizontalLayout {
+            if page == 8 && motion-native: NativeMotionPage {
+                vertical-stretch: 1;
+                x-pos: root.motion-x;
+                y-pos: root.motion-y;
+                right-rate: root.motion-right;
+                down-rate: root.motion-down;
+                recenter => { root.motion-center(); }
+            }
+            if page == 8 && profile-loaded && !motion-native: MotionPage {
+                vertical-stretch: 1;
+                mode <=> root.gyro-mode;
+                activation <=> root.gyro-activation;
+                button <=> root.gyro-button;
+                buttons: root.gyro-buttons;
+                sensitivity <=> root.gyro-sensitivity;
+                dead <=> root.gyro-dead;
+                live: root.live-sticks;
+                changed => { root.gyro-changed(); }
+            }
+            if (page == 2 || page == 4 || page == 5 || page == 6 || page == 7 || page == 8) && profile-loaded: HorizontalLayout {
                 spacing: 12px;
                 Text {
                     horizontal-stretch: 1;
@@ -628,14 +663,12 @@ export component AppWindow inherits Window {
                     wrap: word-wrap;
                     vertical-alignment: center;
                 }
-                if page == 2 ? can-revert-buttons : page == 4 ? can-revert-sticks : page == 5 ? can-revert-triggers : page == 6 ? can-revert-vibration : can-revert-lights: GhostButton {
+                if page == 2 ? can-revert-buttons : page == 4 ? can-revert-sticks : page == 5 ? can-revert-triggers : page == 6 ? can-revert-vibration : page == 7 ? can-revert-lights : can-revert-motion: GhostButton {
                     text: @tr("Voltar ao que era ao abrir");
                     width: 220px;
-                    clicked => { root.revert-section(page == 2 ? "buttons" : page == 4 ? "sticks" : page == 5 ? "triggers" : page == 6 ? "vibration" : "lights"); }
+                    clicked => { root.revert-section(page == 2 ? "buttons" : page == 4 ? "sticks" : page == 5 ? "triggers" : page == 6 ? "vibration" : page == 7 ? "lights" : "motion"); }
                 }
             }
-
-            if page == 8 && profile-loaded: InfoPage { vertical-stretch: 1; title: @tr("Movimento (giroscópio)"); icon: 7; info: form.gyro-info; }
         }
     }
 

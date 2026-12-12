@@ -14,7 +14,7 @@ export struct SlotForm {
     // Per-section state: "padrão" or "personalizado".
     sticks-state: string, triggers-state: string, rumble-state: string, buttons-state: string,
     // Read-only summaries of what is not editable yet.
-    gyro-info: string, macro-info: string, light-info: string,
+    light-info: string,
 }
 
 export struct SlotCard {
@@ -238,35 +238,6 @@ export component VibrationPage inherits VerticalLayout {
         spacing: 12px;
         Text { text: @tr("Para testar, segure L2 (motor esquerdo) ou R2 (motor direito) no controle."); color: Theme.dim; horizontal-stretch: 1; vertical-alignment: center; wrap: word-wrap; }
         GhostButton { text: @tr("Testar vibração"); width: 170px; clicked => { root.test(); } }
-    }
-}
-
-export component InfoPage inherits VerticalLayout {
-    in property <string> title;
-    in property <string> info;
-    in property <int> icon;
-    alignment: start;
-    Card {
-        HorizontalLayout {
-            spacing: 18px;
-            Rectangle {
-                width: 56px; height: 56px; border-radius: 16px;
-                background: Theme.accent.with-alpha(0.14);
-                Icon { kind: root.icon; ink: Theme.accent; width: 28px; height: 28px; }
-            }
-            VerticalLayout {
-                spacing: 6px;
-                horizontal-stretch: 1;
-                HorizontalLayout {
-                    spacing: 10px;
-                    Text { text: root.title; font-size: 16px; font-weight: 600; color: Theme.text; }
-                    Pill { text: @tr("em breve"); }
-                }
-                Text { text: @tr("A edição desta parte ainda está sendo estudada. O que já está no controle é mantido quando você salva."); color: Theme.dim; wrap: word-wrap; }
-            }
-        }
-        Rectangle { height: 1px; background: Theme.border; }
-        Text { text: root.info; color: Theme.text; wrap: word-wrap; font-size: 13px; }
     }
 }
 

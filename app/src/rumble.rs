@@ -1,6 +1,9 @@
 //! Vibration test: plays force feedback on the controller through evdev, the
 //! same way a game would, so the stored motor strength can be felt. The
 //! official app does it while L2/R2 are held.
+//!
+//! In D-input mode the kernel offers no force feedback for the controller, so
+//! its rumble report is written to hidraw, as SDL does.
 
 use std::fs::{File, OpenOptions};
 use std::io::Write;
@@ -61,21 +64,35 @@ impl Rumble {
     }
 }
 
-/// One uploaded effect on an open device. Closing the file removes it, so the
+/// The D-input rumble report: id 5, left, right, and two unused trigger motors.
+fn report(levels: Levels) -> [u8; 5] {
+    let strength = |v: f32| (v.clamp(0.0, 1.0) * f32::from(u8::MAX)) as u8;
+    [5, strength(levels.left), strength(levels.right), 0, 0]
+}
+
+/// An open device. With evdev, closing the file removes the effect, so the
 /// motors stop if the app dies.
 struct Motor {
     file: File,
+    /// The uploaded evdev effect; -1 before the first.
     id: i16,
+    /// A hidraw node in D-input mode, not an evdev one.
+    raw: bool,
 }
 
 impl Motor {
     fn open() -> Option<Self> {
-        let path = crate::live::find_device()?;
+        let dinput = crate::motion::find_device();
+        let raw = dinput.is_some();
+        let path = dinput.or_else(crate::live::find_device)?;
         let file = OpenOptions::new().read(true).write(true).open(path).ok()?;
-        Some(Motor { file, id: -1 })
+        Some(Motor { file, id: -1, raw })
     }
 
     fn set(&mut self, levels: Levels) -> std::io::Result<()> {
+        if self.raw {
+            return self.file.write_all(&report(levels));
+        }
         let magnitude = |v: f32| (v.clamp(0.0, 1.0) * f32::from(u16::MAX)) as u16;
         let (left, right) = (magnitude(levels.left), magnitude(levels.right));
         if left == 0 && right == 0 {
@@ -155,6 +172,16 @@ pub fn start() -> Rumble {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dinput_report_carries_both_motors() {
+        let levels = Levels {
+            left: 1.0,
+            right: 0.5,
+        };
+        assert_eq!(report(levels), [5, 255, 127, 0, 0]);
+        assert_eq!(report(Levels::default()), [5, 0, 0, 0, 0]);
+    }
 
     #[test]
     fn effect_matches_the_kernel_struct() {

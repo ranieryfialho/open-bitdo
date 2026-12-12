@@ -156,7 +156,11 @@ pub fn start(weak: slint::Weak<AppWindow>, on_update: fn(&AppWindow, Snapshot)) 
     let pending = Arc::new(AtomicBool::new(false));
     std::thread::spawn(move || {
         loop {
-            if let Some(file) = find_device().and_then(|p| File::open(p).ok()) {
+            // In D-input mode the event codes differ: the reports are read
+            // directly instead (motion.rs).
+            if crate::motion::find_device().is_none()
+                && let Some(file) = find_device().and_then(|p| File::open(p).ok())
+            {
                 pump(file, |snap| {
                     *latest.lock().unwrap() = snap;
                     // One queued UI update at a time: bursts of stick noise are

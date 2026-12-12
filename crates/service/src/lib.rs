@@ -211,6 +211,18 @@ impl Manager {
     ) -> Result<T> {
         use o8_protocol::ultimate2::config::{Framing, Session};
         let mut devices = self.hid.list()?;
+        // Started with B held (D-input, 0x6012) the controller is only a
+        // gamepad: it has no configuration channel, and must not be sent one.
+        let gamepad_only = |d: &DeviceInfo| d.product_id == 0x6012 && d.usage_page < 0xff00;
+        if devices.iter().any(gamepad_only) {
+            devices.retain(|d| !gamepad_only(d));
+            if devices.is_empty() {
+                return Err(Error::Protocol(
+                    "the controller is in D-input mode; turn it on with Home only to configure it"
+                        .into(),
+                ));
+            }
+        }
         // Stable sort: vendor-defined pages first, then the rest as listed.
         devices.sort_by_key(|d| d.usage_page < 0xff00);
         let mut tried = std::collections::BTreeSet::new();

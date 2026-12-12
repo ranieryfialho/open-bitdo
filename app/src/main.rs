@@ -4,6 +4,7 @@
 mod access;
 mod live;
 mod macros;
+mod motion;
 // Screenshot helper for development; not compiled into release builds.
 #[cfg(debug_assertions)]
 mod dev_snapshot;
@@ -30,6 +31,10 @@ fn main() -> Result<(), slint::PlatformError> {
     profile::init(&ui);
     profile::open_from_args(&ui);
     macros::init(&ui);
+    motion::start(&ui, |ui, snap| {
+        profile::apply_live(ui, snap);
+        macros::on_live(ui, snap);
+    });
     live::start(ui.as_weak(), |ui, snap| {
         profile::apply_live(ui, snap);
         macros::on_live(ui, snap);

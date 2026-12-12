@@ -1,0 +1,187 @@
+import { Theme } from "theme.slint";
+import { Slider, Card } from "widgets.slint";
+
+component Chip inherits Rectangle {
+    in property <string> text;
+    in property <bool> on;
+    callback clicked();
+    height: 34px;
+    min-width: 46px;
+    border-radius: 9px;
+    background: on ? Theme.accent.with-alpha(0.22) : ta.has-hover ? Theme.surface-3 : Theme.surface-2;
+    border-width: 1px;
+    border-color: on ? Theme.accent : Theme.border;
+    Text { text: root.text; color: root.on ? Theme.text : Theme.dim; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+// The aiming target: a dot moved by the controller, -1..1; a click recentres.
+component Target inherits Rectangle {
+    in property <float> x-pos;
+    in property <float> y-pos;
+    callback recenter();
+    height: 320px;
+    border-radius: 12px;
+    background: Theme.surface-2;
+    border-width: 1px;
+    border-color: Theme.border;
+    clip: true;
+    Rectangle { x: parent.width / 2; width: 1px; background: Theme.border; }
+    Rectangle { y: parent.height / 2; height: 1px; background: Theme.border; }
+    Rectangle { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: 60px; height: 60px; border-radius: 30px; border-width: 1px; border-color: Theme.faint; }
+    Rectangle {
+        x: parent.width / 2 + (parent.width / 2 - 12px) * root.x-pos - self.width / 2;
+        y: parent.height / 2 + (parent.height / 2 - 12px) * root.y-pos - self.height / 2;
+        width: 22px;
+        height: 22px;
+        border-radius: 11px;
+        background: Theme.accent;
+        border-width: 2px;
+        border-color: white;
+    }
+    TouchArea { mouse-cursor: pointer; clicked => { root.recenter(); } }
+}
+
+export component MotionPage inherits VerticalLayout {
+    // 0 off, 1 right stick, 2 left stick.
+    in-out property <int> mode;
+    // 1 hold the button, 2 press to switch on and off.
+    in-out property <int> activation;
+    in-out property <int> button;
+    in property <[string]> buttons;
+    in-out property <int> sensitivity;
+    in-out property <int> dead;
+    // Live sticks: left x, y, right x, y.
+    in property <[float]> live;
+    callback changed();
+    spacing: 14px;
+    alignment: start;
+
+    // In this mode the motion arrives as stick deflection, a turning speed:
+    // adding it up gives the position, as with the raw sensor.
+    private property <float> x-sum;
+    private property <float> y-sum;
+    property <int> axis: mode == 2 ? 0 : 2;
+    function push(v: float) -> float { return abs(v) < 0.08 ? 0 : v * 0.032; }
+    Timer {
+        interval: 16ms;
+        running: true;
+        triggered => {
+            if (root.mode != 0 && root.live.length >= 4) {
+                root.x-sum = clamp(root.x-sum + root.push(root.live[root.axis]), -12, 12);
+                root.y-sum = clamp(root.y-sum + root.push(root.live[root.axis + 1]), -6, 6);
+            }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 10px;
+        alignment: start;
+        Chip { text: @tr("Desligado"); min-width: 140px; on: mode == 0; clicked => { root.mode = 0; root.changed(); } }
+        Chip { text: @tr("Analógico direito"); min-width: 170px; on: mode == 1; clicked => { root.mode = 1; root.changed(); } }
+        Chip { text: @tr("Analógico esquerdo"); min-width: 170px; on: mode == 2; clicked => { root.mode = 2; root.changed(); } }
+    }
+    if mode == 0: Text { text: @tr("Mover o controle não faz nada. Escolha um analógico para o movimento controlar."); color: Theme.dim; }
+
+    if mode != 0: HorizontalLayout {
+        spacing: 14px;
+        VerticalLayout {
+            spacing: 14px;
+            width: 470px;
+            Card {
+                title: @tr("Ativação");
+                HorizontalLayout {
+                    spacing: 8px;
+                    Chip { text: @tr("Segurando o botão"); horizontal-stretch: 1; on: root.activation == 1; clicked => { root.activation = 1; root.changed(); } }
+                    Chip { text: @tr("Um toque liga e desliga"); horizontal-stretch: 1; on: root.activation == 2; clicked => { root.activation = 2; root.changed(); } }
+                }
+                for row in 3: HorizontalLayout {
+                    spacing: 6px;
+                    for col in 6: Chip {
+                        property <int> i: row * 6 + col;
+                        text: i < root.buttons.length ? root.buttons[i] : "";
+                        on: i == root.button;
+                        horizontal-stretch: 1;
+                        clicked => { root.button = i; root.changed(); }
+                    }
+                }
+            }
+            Card {
+                title: @tr("Sensibilidade: {}", root.sensitivity);
+                Slider {
+                    value: root.sensitivity - 1;
+                    maximum: 9;
+                    edited(v) => { root.sensitivity = Math.round(v) + 1; }
+                    released => { root.changed(); }
+                }
+            }
+            Card {
+                title: @tr("Compensação de zona morta: {}", root.dead);
+                subtitle: @tr("Aumente se movimentos pequenos não fazem nada no jogo.");
+                Slider {
+                    value: root.dead;
+                    maximum: 100;
+                    edited(v) => { root.dead = Math.round(v); }
+                    released => { root.changed(); }
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: start;
+            horizontal-stretch: 1;
+            Card {
+                title: @tr("Mira");
+                subtitle: root.button >= 0 && root.button < root.buttons.length
+                    ? (root.activation == 1 ? @tr("Segure {} e gire o controle.", root.buttons[root.button]) : @tr("Toque em {} e gire o controle.", root.buttons[root.button]))
+                    : @tr("Acione o giroscópio e gire o controle.");
+                Target {
+                    x-pos: clamp(root.x-sum, -1, 1);
+                    y-pos: clamp(root.y-sum, -1, 1);
+                    recenter => { root.x-sum = 0; root.y-sum = 0; }
+                }
+                Text { text: @tr("Clique no quadro para voltar ao centro."); color: Theme.faint; font-size: 12px; horizontal-alignment: center; }
+            }
+            Text {
+                text: @tr("Aqui o movimento vem convertido em analógico. Para o movimento bruto, ligue o controle com B + Home.");
+                color: Theme.dim;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+        }
+    }
+}
+
+// The controller in D-input mode: the raw sensor, as a game would get it.
+export component NativeMotionPage inherits VerticalLayout {
+    // Target position, -1..1.
+    in property <float> x-pos;
+    in property <float> y-pos;
+    // Turn rates, degrees per second.
+    in property <int> right-rate;
+    in property <int> down-rate;
+    callback recenter();
+    spacing: 14px;
+    alignment: start;
+
+    Card {
+        title: @tr("Giroscópio bruto (modo D-input)");
+        subtitle: @tr("Gire o controle como se mirasse. É este movimento que a Steam recebe.");
+        HorizontalLayout {
+            alignment: center;
+            Target {
+                width: 420px;
+                x-pos: root.x-pos;
+                y-pos: root.y-pos;
+                recenter => { root.recenter(); }
+            }
+        }
+        Text { text: @tr("Horizontal {}°/s · Vertical {}°/s", root.right-rate, root.down-rate); color: Theme.dim; horizontal-alignment: center; }
+        Text { text: @tr("Clique no quadro para voltar ao centro."); color: Theme.faint; font-size: 12px; horizontal-alignment: center; }
+    }
+    Text {
+        text: @tr("Neste modo o app só lê o controle. Para configurar, desligue-o e ligue apenas com o botão Home.");
+        color: Theme.warn;
+        font-size: 12px;
+        wrap: word-wrap;
+    }
+}
