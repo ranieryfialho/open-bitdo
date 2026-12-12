@@ -20,6 +20,8 @@ pub const SLOTS: usize = 3;
 pub const KEYS: usize = 22;
 /// Bytes of a profile name.
 pub const NAME_LEN: usize = 32;
+/// UTF-16 units a profile name can use, leaving room for the final NUL.
+pub const NAME_CHARS: usize = NAME_LEN / 2 - 1;
 
 /// "This section is customised" marker, a date-like constant (2020-09-11).
 pub const FLAG_ENABLED: u32 = 0x2020_0911;
@@ -449,23 +451,37 @@ impl ConfigImage {
         section.range(slot).start
     }
 
-    /// Profile name: bytes up to the first NUL, decoded as UTF-8 (lossy).
+    /// Profile name: UTF-16 big-endian (seen on a real controller: "Rafi" is
+    /// `00 52 00 61 00 66 00 69`), ending at the first NUL. An erased slot is
+    /// all 0xff and has no name.
     pub fn name(&self, slot: usize) -> String {
-        let r = Section::Name.range(slot);
-        let raw = &self.0[r];
-        let end = raw.iter().position(|&b| b == 0).unwrap_or(raw.len());
-        String::from_utf8_lossy(&raw[..end]).into_owned()
+        let units: Vec<u16> = self.0[Section::Name.range(slot)]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&b| u16::from_be_bytes(b))
+            .take_while(|&u| u != 0 && u != 0xffff)
+            .collect();
+        String::from_utf16_lossy(&units)
     }
 
-    /// Stores `name`, cut at 32 bytes on a character boundary, NUL padded.
+    /// Stores `name`, cut to [`NAME_CHARS`] UTF-16 units on a character
+    /// boundary, NUL padded.
     pub fn set_name(&mut self, slot: usize, name: &str) {
-        let mut end = name.len().min(NAME_LEN);
-        while !name.is_char_boundary(end) {
-            end -= 1;
-        }
         let r = Section::Name.range(slot);
         self.0[r.clone()].fill(0);
-        self.0[r.start..r.start + end].copy_from_slice(&name.as_bytes()[..end]);
+        let mut offset = r.start;
+        let mut used = 0;
+        for c in name.chars() {
+            used += c.len_utf16();
+            if used > NAME_CHARS {
+                break;
+            }
+            for unit in c.encode_utf16(&mut [0; 2]) {
+                self.0[offset..offset + 2].copy_from_slice(&unit.to_be_bytes());
+                offset += 2;
+            }
+        }
     }
 
     pub fn rumble(&self, slot: usize) -> Rumble {
@@ -730,7 +746,15 @@ mod tests {
         assert_eq!(img.name(0), "Perfil");
         let long = "ç".repeat(20); // 40 bytes
         img.set_name(1, &long);
-        assert_eq!(img.name(1), "ç".repeat(16));
+        assert_eq!(img.name(1), "ç".repeat(15));
+        // The bytes a real controller holds.
+        img.set_name(0, "Rafi");
+        let r = Section::Name.range(0);
+        assert_eq!(&img.as_bytes()[r.start..r.start + 10], b"\0R\0a\0f\0i\0\0");
+        assert_eq!(img.name(0), "Rafi");
+        // A character outside the BMP is never cut in half.
+        img.set_name(0, &("a".repeat(14) + "🎮"));
+        assert_eq!(img.name(0), "a".repeat(14));
         assert_eq!(img.name(2), "");
     }
 

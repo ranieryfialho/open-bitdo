@@ -58,7 +58,7 @@ fn save_picture(ui: &AppWindow, out: &std::path::Path) {
 }
 
 /// End-to-end testing of the real window: `O8_SCRIPT="wait:MS;click:X,Y;
-/// drag:X1,Y1,X2,Y2"` feeds pointer events (logical pixels) and then writes
+/// drag:X1,Y1,X2,Y2;type:TEXT;key:enter|backspace"` feeds pointer events (logical pixels) and then writes
 /// the picture to `out`.
 fn drive(weak: slint::Weak<AppWindow>, script: String, out: std::path::PathBuf) {
     use slint::LogicalPosition;
@@ -74,6 +74,25 @@ fn drive(weak: slint::Weak<AppWindow>, script: String, out: std::path::PathBuf) 
             let Some((what, args)) = step.trim().split_once(':') else {
                 continue;
             };
+            let press = |text: slint::SharedString| {
+                send(&weak, WindowEvent::KeyPressed { text: text.clone() });
+                send(&weak, WindowEvent::KeyReleased { text });
+            };
+            match (what, args) {
+                ("type", text) => {
+                    text.chars().for_each(|c| press(c.to_string().into()));
+                    continue;
+                }
+                ("key", "enter") => {
+                    press(slint::platform::Key::Return.into());
+                    continue;
+                }
+                ("key", "backspace") => {
+                    press(slint::platform::Key::Backspace.into());
+                    continue;
+                }
+                _ => {}
+            }
             let n: Vec<f32> = args.split(',').filter_map(|v| v.parse().ok()).collect();
             match (what, n.as_slice()) {
                 ("wait", [ms]) => std::thread::sleep(Duration::from_millis(*ms as u64)),

@@ -168,7 +168,10 @@ export component AppWindow inherits Window {
     // Vibration test: held trigger levels, and the button.
     callback vibration-hold(float, float);
     callback vibration-test();
-    changed page => { if page != 6 { root.vibration-hold(0, 0); } }
+    changed page => {
+        if page != 6 { root.vibration-hold(0, 0); }
+        if profile-dirty { root.apply-section("name"); }
+    }
     callback write-finished();
     in property <bool> needs-permission;
     in property <string> error;
@@ -300,7 +303,7 @@ export component AppWindow inherits Window {
                     number: i + 1;
                     card: c;
                     active: profile-loaded && i == profile-slot;
-                    clicked => { root.select-slot(i); if root.page < 2 { root.page = 2; } }
+                    clicked => { if root.profile-dirty { root.apply-section("name"); } root.select-slot(i); if root.page < 2 { root.page = 2; } }
                 }
 
                 Rectangle { height: 14px; }
@@ -348,8 +351,10 @@ export component AppWindow inherits Window {
                     TextField {
                         width: 260px;
                         text: form.name;
-                        placeholder: @tr("Nome do perfil");
+                        placeholder: @tr("Nome do perfil (Enter grava)");
                         edited(t) => { root.form.name = t; root.form-changed("name"); }
+                        accepted => { root.apply-section("name"); }
+                        left => { root.apply-section("name"); }
                     }
                 }
                 if profile-loaded: VerticalLayout {

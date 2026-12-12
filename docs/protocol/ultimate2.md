@@ -128,7 +128,7 @@ Everything is little-endian. Each section holds one record per slot (3 slots).
 | 0x00c | 4 | `crc_value` | see "Image CRC" |
 | 0x010 | 2 | `gamepad_mode` | selects the default button layout (below) |
 | 0x012 | 2 | `cur_slot` | active slot; the app reads it live (`getUltimate2CurrentSlot`) before writing |
-| 0x014 | 3×32 | `file_name` | profile name, NUL padded |
+| 0x014 | 3×32 | `file_name` | profile name, UTF-16 big-endian, NUL padded (Confirmed) |
 | 0x074 | 3×12 | `rumble` | `flag u32, zoom_out f32[2]` (left/right motor multiplier, 1.0 = unchanged) |
 | 0x098 | 3×8 | `joystick` | `flag u32, range[2] {start u8, end u8}`; defaults 0..128 |
 | 0x0b0 | 3×8 | `trigger` | same shape; the UI's percent × 255 / 100; defaults 0..255 |
@@ -308,7 +308,7 @@ analysed yet.
 HID gamepad/keyboard/mouse; interface 2 is the vendor channel (usage page 0xff7a,
 input report 2 and output report 0x81, 63 bytes). Configuration read works on
 interface 2 with `Framing::Direct`; `Framing::Legacy` gets no reply. The image
-read twice is byte-identical. Slot 0 holds a profile name in UTF-16LE; slots 1
+read twice is byte-identical. Slot 0 holds a profile name in UTF-16BE (first noted here as LE, wrongly); slots 1
 and 2 are erased (all 0xff). The image header CRC field reads 0xffffffff.
 Battery query: no reply. Not yet tested: 2.4G receiver, Bluetooth.
 
@@ -398,3 +398,9 @@ range is 0..100% in six steps, not 0..200%. `saveCurrentConfig` also fills
 
 **Confirmed** by feel (over the receiver): lowering a motor's stored level makes
 the rumble sent by the computer weaker.
+
+### Profile name (2026-12-12)
+
+**Confirmed**: 32 bytes per slot at 0x014, UTF-16 big-endian, NUL terminated
+and padded. The app writes up to 15 units. Writing "Ação FPS" to slot 0 changed
+only those bytes and it read back the same.

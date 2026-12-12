@@ -300,6 +300,25 @@ impl Manager {
         )
     }
 
+    /// Writes the profile name of one slot (its 32-byte record only), with the
+    /// same backup, read-back and undo as [`Manager::write_ranges`].
+    pub fn write_name(
+        &mut self,
+        slot: usize,
+        name: &str,
+        backup: &Path,
+        confirm: impl FnOnce(&ConfigImage, &ConfigImage) -> bool,
+    ) -> Result<Option<WriteReport>> {
+        self.write_record(
+            slot,
+            u2_image::Section::Name,
+            true,
+            backup,
+            |_, edited| edited.set_name(slot, name),
+            confirm,
+        )
+    }
+
     /// The one write path: read, apply `edit` to a copy, confirm, back up,
     /// send only `section`'s record, verify. `Ok(None)`: nothing to change or
     /// not confirmed.

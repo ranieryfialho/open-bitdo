@@ -97,6 +97,7 @@ enum Kind {
     Triggers,
     Buttons,
     Vibration,
+    Name,
 }
 
 impl Kind {
@@ -105,6 +106,7 @@ impl Kind {
             "triggers" => Kind::Triggers,
             "buttons" => Kind::Buttons,
             "vibration" => Kind::Vibration,
+            "name" => Kind::Name,
             _ => Kind::Sticks,
         }
     }
@@ -115,6 +117,7 @@ impl Kind {
             Kind::Triggers => u2_image::Section::Triggers,
             Kind::Buttons => u2_image::Section::Buttons,
             Kind::Vibration => u2_image::Section::Rumble,
+            Kind::Name => u2_image::Section::Name,
         }
     }
 
@@ -124,6 +127,7 @@ impl Kind {
             Kind::Triggers => "gatilhos",
             Kind::Buttons => "botoes",
             Kind::Vibration => "vibracao",
+            Kind::Name => "nome",
         }
     }
 
@@ -172,6 +176,7 @@ fn write_job(job: Job, wanted: ConfigImage) -> Written {
         match job.kind {
             Kind::Buttons => m.write_buttons(slot, wanted.buttons(slot), &backup, confirm),
             Kind::Vibration => m.write_rumble(slot, wanted.rumble(slot), &backup, confirm),
+            Kind::Name => m.write_name(slot, &wanted.name(slot), &backup, confirm),
             kind => {
                 let (section, pair) = if kind == Kind::Sticks {
                     (RangeSection::Sticks, wanted.sticks(slot))

@@ -44,6 +44,8 @@ export component TextField inherits Rectangle {
     in property <length> font-size: 14px;
     callback edited(string);
     callback accepted(string);
+    // The field stopped having the keyboard.
+    callback left();
     height: 38px;
     border-radius: 10px;
     background: Theme.surface-2;
@@ -67,6 +69,7 @@ export component TextField inherits Rectangle {
         single-line: true;
         edited => { root.edited(self.text); }
         accepted => { root.accepted(self.text); }
+        changed has-focus => { if !self.has-focus { root.left(); } }
     }
 }
 
