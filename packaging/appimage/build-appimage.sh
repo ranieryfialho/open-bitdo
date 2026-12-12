@@ -19,6 +19,8 @@ install -Dm644 packaging/icons/$APPID.svg            "$APPDIR/usr/share/icons/hi
 # appimagetool wants the desktop file and icon at the AppDir root.
 cp "$APPDIR/usr/share/applications/$APPID.desktop" "$APPDIR/"
 cp "$APPDIR/usr/share/icons/hicolor/scalable/apps/$APPID.svg" "$APPDIR/"
+# The thumbnail file managers show must be a PNG.
+cp packaging/icons/$APPID.png "$APPDIR/.DirIcon"
 cat > "$APPDIR/AppRun" <<'RUN'
 #!/bin/sh
 HERE="$(dirname "$(readlink -f "$0")")"

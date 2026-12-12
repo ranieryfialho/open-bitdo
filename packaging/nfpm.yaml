@@ -37,14 +37,15 @@ scripts:
   postremove: packaging/scripts/udev-reload.sh
 
 # fontconfig is linked; xkbcommon, EGL, Wayland and X11 are loaded at runtime.
+# A font is needed too: without any, the app cannot draw its text.
 overrides:
   deb:
     depends: [libfontconfig1, libxkbcommon0]
-    recommends: [libegl1, libwayland-egl1, libxkbcommon-x11-0, libx11-6, libxcursor1, libxi6]
+    recommends: [fonts-dejavu-core, libegl1, libwayland-egl1, libxkbcommon-x11-0, libx11-6, libxcursor1, libxi6]
   rpm:
     depends: [fontconfig, libxkbcommon]
-    recommends: [mesa-libEGL, libwayland-egl, libxkbcommon-x11, libX11, libXcursor, libXi]
+    recommends: [dejavu-sans-fonts, mesa-libEGL, libwayland-egl, libxkbcommon-x11, libX11, libXcursor, libXi]
   archlinux:
-    depends: [fontconfig, libxkbcommon, libxkbcommon-x11, libx11, libxcursor, libxi]
+    depends: [fontconfig, ttf-dejavu, libxkbcommon, libxkbcommon-x11, libx11, libxcursor, libxi]
   apk:
-    depends: [fontconfig, libxkbcommon, libgcc]
+    depends: [fontconfig, font-dejavu, libgcc, libxkbcommon, libxkbcommon-x11, libx11, libxcursor, libxi, libxrandr]
