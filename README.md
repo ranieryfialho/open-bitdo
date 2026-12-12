@@ -10,7 +10,9 @@ Bluetooth**. Outros modelos ainda não são suportados.
 | Conexão | Configurar | Bateria | Botões e analógicos ao vivo | Giroscópio e vibração |
 |---|---|---|---|---|
 | Cabo USB e receptor 2.4G | ✅ | ✅ | ✅ | ✅ |
-| Bluetooth | ❌ o controle não aceita | ✅ | ✅ | ✅ |
+| Bluetooth | ❌ o controle não responde | ✅ | ✅ | ✅ |
+
+![As telas do Open BitDo: mapeamento, analógicos, gatilhos, vibração, macros, iluminação, movimento e dispositivos](docs/img/tour.gif)
 
 ## O que o app faz
 
@@ -33,6 +35,14 @@ conferir. O botão **Voltar ao que era ao abrir** desfaz os ajustes da sessão.
 
 Temas do app oficial e atualização de firmware não estão implementados.
 
+## Telas
+
+| Botões traseiros | Macros |
+|---|---|
+| ![Mapeamento dos botões L4, R4, PL e PR](docs/img/traseira.png) | ![Edição dos passos de uma macro](docs/img/macros.png) |
+| **Iluminação** | **Movimento** |
+| ![Cores e intensidade das luzes dos analógicos](docs/img/iluminacao.png) | ![Giroscópio como analógico, com alvo para testar](docs/img/movimento.png) |
+
 ## Como ligar o controle
 
 | Como ligar | Modo | Para que serve |
@@ -41,7 +51,8 @@ Temas do app oficial e atualização de firmware não estão implementados.
 | Segurar **B** e apertar **Home** | D-input | Giroscópio bruto, como no Switch (a Steam usa o sensor) |
 | Bluetooth | Como o D-input | Jogar sem fio, com giroscópio |
 
-No D-input e no Bluetooth o controle não aceita configuração: o app mostra a
+Por Bluetooth o controle não responde aos comandos de configuração (testado), e
+no D-input também não há como configurar: o app mostra a
 bateria, os botões, os analógicos e o movimento, e testa a vibração. Para
 configurar, use o cabo ou o receptor e ligue só com **Home**.
 

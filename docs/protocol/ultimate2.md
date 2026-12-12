@@ -527,8 +527,13 @@ The 0x06 command of
 2dc8:6012 on bus 0005, with the same input report as D-input (id 1, 34 bytes,
 about 120 per second; battery in byte 14) and the same rumble output report 5.
 Rumble was verified by the shake it caused on the controller's own motion
-sensor. There is no vendor configuration collection, and no configuration
-command is ever sent there.
+sensor. There is no vendor configuration collection.
+
+**Confirmed** (2026-12-12): read-only queries sent over Bluetooth anyway get no
+reply. Version (0x121), connected (0x120) and a read of the first 0x14 bytes,
+three times each, in both framings (direct and with the length byte): only
+input reports came back, and the controller stayed connected. The app therefore
+never sends configuration commands there.
 
 ## Light mode "off"
 
