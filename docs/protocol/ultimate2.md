@@ -499,3 +499,13 @@ right stick while L4 is held. Each option was written and read back
 - Rumble in D-input mode: the kernel exposes no force feedback; output report 5
   (`05, left, right, 0, 0`, as SDL sends it) on the hidraw node is what drives
   the motors. In the other mode evdev force feedback works.
+
+### Creating and deleting profiles (2026-12-12)
+
+A slot holds a profile when its marker at 0x000 is 0x20200911. The official
+"delete" sets it to 0x20190000, zeroes the name and clears the sections
+(Derived, `Delete_Down`). The app creates a profile by writing all twelve
+records of the slot and the marker last; it deletes by writing the marker and
+the name, leaving the records. **Confirmed** (receiver): both written and read
+back, the other slots unchanged. The owner switched to a created profile
+with the controller's own button and it worked.

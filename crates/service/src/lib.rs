@@ -518,6 +518,97 @@ impl Manager {
         Ok(())
     }
 
+    /// Creates a profile in an empty slot, with the settings and macros of
+    /// `copy_from` or the defaults. Returns the image read back.
+    pub fn create_profile(
+        &mut self,
+        slot: usize,
+        name: &str,
+        copy_from: Option<usize>,
+        backup_dir: &Path,
+    ) -> Result<ConfigImage> {
+        let source_macros = match copy_from {
+            Some(source) => self.read_macros(source)?,
+            None => Default::default(),
+        };
+        self.change_slot(slot, backup_dir, |before, edited| {
+            if before.slot_in_use(slot) {
+                return Err(format!("slot {slot} already has a profile"));
+            }
+            if let Some(source) = copy_from
+                && !before.slot_in_use(source)
+            {
+                return Err(format!("slot {source} is empty; nothing to copy"));
+            }
+            edited.create_profile(slot, name, copy_from);
+            // The marker last: a failure on the way leaves the slot empty.
+            let mut ranges: Vec<_> = u2_image::Section::ALL
+                .into_iter()
+                .map(|s| s.range(slot))
+                .collect();
+            ranges.push(ConfigImage::slot_flag_range(slot));
+            Ok(ranges)
+        })?;
+        for (index, m) in source_macros.iter().enumerate() {
+            if let Some(m) = m {
+                self.save_macro(slot, index, Some(m), backup_dir)?;
+            }
+        }
+        self.read_config()
+    }
+
+    /// Deletes a profile. The one in use cannot be deleted.
+    pub fn delete_profile(&mut self, slot: usize, backup_dir: &Path) -> Result<ConfigImage> {
+        self.change_slot(slot, backup_dir, |before, edited| {
+            if !before.slot_in_use(slot) {
+                return Err(format!("slot {slot} is already empty"));
+            }
+            if usize::from(before.current_slot()) == slot {
+                return Err(format!("slot {slot} is the one in use"));
+            }
+            edited.delete_profile(slot);
+            // The marker first: from then on the slot is empty.
+            Ok(vec![
+                ConfigImage::slot_flag_range(slot),
+                u2_image::Section::Name.range(slot),
+            ])
+        })?;
+        self.read_config()
+    }
+
+    /// Reads, lets `edit` change a copy and name the ranges to write, saves
+    /// a backup, then writes and checks them.
+    fn change_slot(
+        &mut self,
+        slot: usize,
+        backup_dir: &Path,
+        edit: impl FnOnce(
+            &ConfigImage,
+            &mut ConfigImage,
+        ) -> std::result::Result<Vec<std::ops::Range<usize>>, String>,
+    ) -> Result<()> {
+        if slot >= u2_image::SLOTS {
+            return Err(Error::Protocol(format!("slot {slot} does not exist")));
+        }
+        self.with_session(|session| {
+            let before = session.read_image()?;
+            let mut edited = before.clone();
+            let ranges = edit(&before, &mut edited).map_err(Error::Protocol)?;
+            std::fs::create_dir_all(backup_dir)?;
+            let stamp = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis());
+            let path = backup_dir.join(format!("antes-perfil-{slot}-{stamp}.bin"));
+            let mut file = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(path)?;
+            std::io::Write::write_all(&mut file, before.as_bytes())?;
+            file.sync_all()?;
+            session.write_verified(&before, &edited, &ranges)
+        })
+    }
+
     /// Which light mode the controller is in (see [`LightMode`]). Read-only.
     pub fn read_theme(&mut self) -> Result<u8> {
         self.with_session(|s| s.read_theme())

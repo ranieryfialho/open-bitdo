@@ -646,6 +646,46 @@ impl<'t> Session<'t> {
         })
     }
 
+    /// Writes `ranges` of `edited` in the given order and reads the image
+    /// back. If anything differs the old bytes of every range are put back.
+    pub fn write_verified(
+        &mut self,
+        before: &ConfigImage,
+        edited: &ConfigImage,
+        ranges: &[Range<usize>],
+    ) -> Result<()> {
+        self.set_input_reports(false)?;
+        let written = ranges
+            .iter()
+            .try_for_each(|r| self.write_range(edited, r.clone()));
+        let reports_back = self.set_input_reports(true);
+        let matches = |a: &ConfigImage, b: &ConfigImage| {
+            ranges
+                .iter()
+                .all(|r| a.as_bytes()[r.clone()] == b.as_bytes()[r.clone()])
+        };
+        let failure = match written {
+            Err(e) => e.to_string(),
+            Ok(()) => {
+                reports_back?;
+                if matches(&self.read_image()?, edited) {
+                    return Ok(());
+                }
+                "the controller reads back different".to_owned()
+            }
+        };
+        // Last written first, so that a slot marker goes back before its data.
+        let restored = ranges.iter().rev().all(|r| self.restore(before, r));
+        Err(Error::Protocol(format!(
+            "{failure}; {}",
+            if restored {
+                "the old values were put back"
+            } else {
+                "restoring could not be confirmed"
+            }
+        )))
+    }
+
     /// Writes `before` back over `range` and reads it again to check.
     fn restore(&mut self, before: &ConfigImage, range: &Range<usize>) -> bool {
         let _ = self.set_input_reports(false);
@@ -1078,5 +1118,25 @@ mod tests {
                 .all(|&b| b == 0xff)
         );
         assert!(pad.macros[AREA_LEN * 2..].iter().all(|&b| b == 0x5a));
+    }
+
+    #[test]
+    fn several_ranges_are_written_checked_and_undone() {
+        let mut pad = FakePad::new();
+        let before = ConfigImage::from_bytes(&pad.image).unwrap();
+        let mut edited = before.clone();
+        for i in [0x200, 0x300] {
+            edited.as_bytes_mut()[i] ^= 0x55;
+        }
+        let ranges = [0x200..0x204, 0x300..0x304];
+        let mut s = Session::with_timing(&mut pad, Framing::Direct, fast());
+        s.write_verified(&before, &edited, &ranges).unwrap();
+        assert_eq!(pad.image, *edited.as_bytes());
+
+        let mut pad = FakePad::new();
+        pad.corrupt = 1;
+        let mut s = Session::with_timing(&mut pad, Framing::Direct, fast());
+        assert!(s.write_verified(&before, &edited, &ranges).is_err());
+        assert_eq!(pad.image, *before.as_bytes());
     }
 }

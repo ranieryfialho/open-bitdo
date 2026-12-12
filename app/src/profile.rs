@@ -513,6 +513,93 @@ fn init_lights(ui: &AppWindow, st: &Shared) {
     });
 }
 
+/// Outcome of creating or deleting a profile: the slot and the image read back.
+type SlotChange = Arc<Mutex<Option<Result<(usize, ConfigImage, &'static str), String>>>>;
+
+fn init_slots(ui: &AppWindow, st: &Shared) {
+    let outcome: SlotChange = Arc::default();
+
+    // None deletes; Some((name, copy source)) creates.
+    let (weak, s, out) = (ui.as_weak(), st.clone(), outcome.clone());
+    let change = move |new: Option<(String, Option<usize>)>| {
+        let Some(ui) = weak.upgrade() else { return };
+        let st = s.borrow();
+        if ui.get_loading() || !is_linked(&st) || st.controller.is_none() {
+            return;
+        }
+        let slot = st.slot;
+        let dir = match data_dir() {
+            Ok(d) => d.join("backups"),
+            Err(e) => return status(&ui, e, true),
+        };
+        ui.set_loading(true);
+        ui.set_writing(true);
+        status(&ui, "Gravando no controle…", false);
+        let (weak, out) = (weak.clone(), out.clone());
+        std::thread::spawn(move || {
+            let result = o8_service::Manager::new()
+                .and_then(|mut m| match new {
+                    Some((name, from)) => m
+                        .create_profile(slot, &name, from, &dir)
+                        .map(|img| (slot, img, "Perfil criado no controle.")),
+                    None => m
+                        .delete_profile(slot, &dir)
+                        .map(|img| (slot, img, "Perfil apagado.")),
+                })
+                .map_err(|e| e.to_string());
+            *out.lock().unwrap() = Some(result);
+            let _ = weak.upgrade_in_event_loop(|ui| ui.invoke_profile_changed());
+        });
+    };
+
+    let create = change.clone();
+    let weak = ui.as_weak();
+    ui.on_create_profile(move |name, copy| {
+        let Some(ui) = weak.upgrade() else { return };
+        let name = match name.trim() {
+            "" => format!("Perfil {}", ui.get_profile_slot() + 1),
+            name => name.to_owned(),
+        };
+        let from = copy.then(|| ui.get_copy_source().max(0) as usize);
+        create(Some((name, from)));
+    });
+    ui.on_delete_profile(move || change(None));
+
+    let (weak, s) = (ui.as_weak(), st.clone());
+    ui.on_profile_changed(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        ui.set_loading(false);
+        ui.set_writing(false);
+        let Some(done) = outcome.lock().unwrap().take() else {
+            return;
+        };
+        match done {
+            Ok((slot, image, message)) => {
+                if let Ok(cache) = cache_path() {
+                    let _ = std::fs::write(cache, image.as_bytes());
+                }
+                let mut st = s.borrow_mut();
+                // "Undo" for this slot now means as it was just written.
+                if let Some(base) = st.baseline.as_mut() {
+                    for section in u2_image::Section::ALL {
+                        let range = section.range(slot);
+                        base.as_bytes_mut()[range.clone()]
+                            .copy_from_slice(&image.as_bytes()[range]);
+                    }
+                }
+                st.controller = Some(image.clone());
+                st.image = Some(image);
+                st.queue.retain(|j| j.slot != slot);
+                ui.set_profile_dirty(false);
+                crate::macros::forget();
+                show_slot(&ui, &st);
+                status(&ui, message, false);
+            }
+            Err(e) => status(&ui, format!("Não foi possível mudar o perfil: {e}"), true),
+        }
+    });
+}
+
 /// Result of a write, handed from the worker thread to the UI thread.
 struct Written {
     job: Job,
@@ -957,8 +1044,13 @@ fn light_info(img: &ConfigImage, slot: usize) -> String {
 fn cards_for(img: &ConfigImage) -> Vec<SlotCard> {
     (0..SLOTS)
         .map(|i| SlotCard {
-            name: img.name(i).into(),
+            name: if img.slot_in_use(i) {
+                img.name(i).into()
+            } else {
+                SharedString::new()
+            },
             active: img.current_slot() as usize == i,
+            used: img.slot_in_use(i),
         })
         .collect()
 }
@@ -1128,6 +1220,15 @@ fn show_slot(ui: &AppWindow, st: &State) {
     ui.set_form(form_for(img, st.slot));
     ui.set_buttons(ModelRc::new(VecModel::from(rows_for(img, st.slot))));
     ui.set_cards(ModelRc::new(VecModel::from(cards_for(img))));
+    ui.set_slot_used(img.slot_in_use(st.slot));
+    // Copy from the profile in use, or else from the first one there is.
+    let current = usize::from(img.current_slot()).min(SLOTS - 1);
+    let source = if img.slot_in_use(current) {
+        current
+    } else {
+        (0..SLOTS).find(|&i| img.slot_in_use(i)).unwrap_or(0)
+    };
+    ui.set_copy_source(source as i32);
     show_lights(ui, st);
     if let Some(img) = &st.image {
         show_motion(ui, img, st.slot);
@@ -1278,6 +1379,7 @@ pub fn init(ui: &AppWindow) {
     init_writing(ui, &st);
     init_lights(ui, &st);
     init_motion(ui, &st);
+    init_slots(ui, &st);
     ui.set_choices(ModelRc::new(VecModel::from(
         CHOICES
             .iter()

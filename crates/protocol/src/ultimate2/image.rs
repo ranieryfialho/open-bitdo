@@ -472,6 +472,106 @@ impl ConfigImage {
         self.put_u32(OFF_SLOT_FLAGS + slot * 4, flag);
     }
 
+    /// Fills `slot` with a new profile: the records of `copy_from`, or the
+    /// defaults. Macros start empty (their steps live outside the image). The
+    /// slot marker is set, so the profile exists.
+    pub fn create_profile(&mut self, slot: usize, name: &str, copy_from: Option<usize>) {
+        let mode = self.gamepad_mode();
+        let flag = FLAG_ENABLED;
+        match copy_from {
+            Some(source) => {
+                for section in Section::ALL {
+                    let (from, to) = (section.range(source), section.range(slot));
+                    self.0.copy_within(from, to.start);
+                }
+            }
+            None => {
+                let pair = |start, end| {
+                    let range = Range8 { start, end };
+                    RangePair {
+                        flag,
+                        left: range,
+                        right: range,
+                    }
+                };
+                self.set_rumble(
+                    slot,
+                    Rumble {
+                        flag,
+                        left: 1.0,
+                        right: 1.0,
+                    },
+                );
+                self.set_sticks(slot, pair(0, 128));
+                self.set_triggers(slot, pair(0, 255));
+                self.set_xinput_rumble(slot, pair(1, 100));
+                self.set_special(slot, Special { flag, feature: 0 });
+                let mut keys = default_keys(mode);
+                // As the controller leaves the factory: PR is R3, PL is L3.
+                (keys[18], keys[19]) = (button::R3, button::L3);
+                self.set_buttons(slot, ButtonMap { flag, keys });
+                self.set_gyro(
+                    slot,
+                    Gyro {
+                        flag: FLAG_DISABLED,
+                        keys_map: 0,
+                        trigger_mode: 0,
+                        sensitivity: 5,
+                        dead_compensate: 40,
+                        mapping_type: 0,
+                    },
+                );
+                self.set_light_dynamic(
+                    slot,
+                    LightDynamic {
+                        flag,
+                        color: 0x00ff_ffff,
+                        bg_color: 0,
+                    },
+                );
+                self.set_light_hotwheel(
+                    slot,
+                    LightHotwheel {
+                        flag,
+                        color: 0x00ff_0000,
+                        bg_color: 0x00ff_a500,
+                        speed: 8,
+                    },
+                );
+                self.set_light_single(
+                    slot,
+                    LightSingle {
+                        flag,
+                        colors: [0x007e_3200; 24],
+                    },
+                );
+            }
+        }
+        self.set_macros(
+            slot,
+            Macros {
+                flag,
+                total: 0,
+                records: [MacroRecord::empty(mode as u8); 4],
+            },
+        );
+        self.set_name(slot, name);
+        self.set_slot_flag(slot, flag);
+    }
+
+    /// Marks the slot as cleared, as the official app's "delete" does. The
+    /// records stay, unused.
+    pub fn delete_profile(&mut self, slot: usize) {
+        self.set_name(slot, "");
+        self.set_slot_flag(slot, FLAG_DISABLED);
+    }
+
+    /// Byte range of the slot's marker.
+    pub fn slot_flag_range(slot: usize) -> Range<usize> {
+        assert!(slot < SLOTS);
+        OFF_SLOT_FLAGS + slot * 4..OFF_SLOT_FLAGS + slot * 4 + 4
+    }
+
     /// Whether the slot holds a profile: its marker at 0x000 is the enable
     /// flag. Cleared slots read 0 and erased ones 0xffffffff.
     pub fn slot_in_use(&self, slot: usize) -> bool {
@@ -774,6 +874,34 @@ mod tests {
             &img.as_bytes()[r.start..r.start + 4],
             &[0x11, 0x09, 0x20, 0x20]
         );
+    }
+
+    #[test]
+    fn profiles_are_created_copied_and_deleted_in_their_slot_only() {
+        let mut img = ConfigImage::from_bytes(&[0xff; IMAGE_LEN]).unwrap();
+        img.0[OFF_MODE..OFF_MODE + 4].copy_from_slice(&[3, 0, 0, 0]);
+        let erased = img.clone();
+        img.create_profile(1, "Corrida", None);
+        assert!(img.slot_in_use(1) && !img.slot_in_use(0));
+        assert_eq!(img.name(1), "Corrida");
+        assert_eq!(img.buttons(1).keys[0], button::A);
+        assert_eq!(img.sticks(1).left, Range8 { start: 0, end: 128 });
+        assert_eq!(img.macros(1).total, 0);
+        // The other slots are untouched.
+        for section in Section::ALL {
+            for other in [0, 2] {
+                let r = section.range(other);
+                assert_eq!(img.0[r.clone()], erased.0[r], "{section:?} {other}");
+            }
+        }
+        let mut sticks = img.sticks(1);
+        sticks.left.start = 20;
+        img.set_sticks(1, sticks);
+        img.create_profile(2, "Cópia", Some(1));
+        assert_eq!(img.sticks(2), sticks);
+        assert_eq!(img.name(2), "Cópia");
+        img.delete_profile(2);
+        assert!(!img.slot_in_use(2) && img.slot_in_use(1));
     }
 
     #[test]

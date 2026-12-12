@@ -1,0 +1,31 @@
+import { Theme } from "theme.slint";
+import { GhostButton, PrimaryButton, TextField, Card } from "widgets.slint";
+
+// Shown for a profile slot with nothing in it.
+export component EmptySlotPage inherits VerticalLayout {
+    in property <int> number;
+    // Writing needs the controller.
+    in property <bool> linked;
+    // Number of the profile that can be copied.
+    in property <int> source;
+    in property <string> status;
+    in property <bool> error;
+    callback create(string, bool);
+    spacing: 14px;
+    alignment: start;
+
+    Card {
+        title: @tr("O perfil {} está vazio", root.number);
+        subtitle: @tr("O perfil é criado direto no controle. Depois troque para ele pelo botão de perfil do próprio controle.");
+        field := TextField { placeholder: @tr("Nome do perfil (até 15 letras)"); }
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: start;
+            PrimaryButton { text: @tr("Copiar do perfil {}", root.source); enabled: root.linked; clicked => { root.create(field.text, true); } }
+            GhostButton { text: @tr("Criar com o padrão"); width: 190px; clicked => { if root.linked { root.create(field.text, false); } } }
+        }
+        Text { text: @tr("Copiar leva o mapeamento, os ajustes, as luzes, o movimento e as macros."); color: Theme.dim; font-size: 12px; }
+    }
+    if !linked: Text { text: @tr("Conecte o controle para criar um perfil."); color: Theme.warn; }
+    if status != "": Text { text: root.status; color: root.error ? Theme.danger : Theme.dim; font-size: 12px; wrap: word-wrap; }
+}

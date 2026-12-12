@@ -307,6 +307,12 @@ fn say(ui: &AppWindow, message: impl Into<SharedString>, error: bool) {
     ui.set_macro_error(error);
 }
 
+/// The list on screen no longer matches the controller: read it again when
+/// the page is next shown.
+pub fn forget() {
+    with(|st| st.loaded = None);
+}
+
 /// Live input, on the UI thread.
 pub fn on_live(ui: &AppWindow, snap: Snapshot) {
     with(|st| {

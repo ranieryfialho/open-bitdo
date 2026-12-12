@@ -5,6 +5,7 @@ import { PrimaryButton, GhostButton, TextField, Card, Pill, Spinner } from "widg
 import { PadView, ButtonRow } from "pad.slint";
 import { LightsPage } from "lights.slint";
 import { MotionPage, NativeMotionPage } from "motion.slint";
+import { EmptySlotPage } from "slots.slint";
 import { MacrosPage, MacroRow } from "macros.slint";
 export { MacroRow }
 import { SlotForm, SlotCard, RangesPage, VibrationPage, WelcomePage } from "profile.slint";
@@ -87,7 +88,7 @@ component SlotItem inherits Rectangle {
         VerticalLayout {
             alignment: center;
             horizontal-stretch: 1;
-            Text { text: card.name == "" ? @tr("Perfil {}", number) : card.name; color: Theme.text; font-weight: 500; overflow: elide; }
+            Text { text: !card.used ? @tr("Vazio") : card.name == "" ? @tr("Perfil {}", number) : card.name; color: card.used ? Theme.text : Theme.faint; font-weight: 500; overflow: elide; }
             if card.active: Text { text: @tr("em uso no controle"); color: Theme.ok; font-size: 11px; }
         }
     }
@@ -212,6 +213,14 @@ export component AppWindow inherits Window {
     in property <int> motion-right;
     in property <int> motion-down;
     callback motion-center();
+    // Profile slots: whether the shown one holds a profile, and which one a
+    // new profile can be copied from.
+    in property <bool> slot-used: true;
+    in property <int> copy-source;
+    in-out property <bool> confirm-delete;
+    callback create-profile(string, bool);
+    callback delete-profile();
+    callback profile-changed();
     // Lights: the mode is read from and written to the controller directly.
     in property <int> light-mode;
     in property <color> light-color;
@@ -375,7 +384,7 @@ export component AppWindow inherits Window {
                     number: i + 1;
                     card: c;
                     active: profile-loaded && i == profile-slot;
-                    clicked => { if root.profile-dirty { root.apply-section("name"); } root.select-slot(i); if root.page < 2 { root.page = 2; } }
+                    clicked => { if root.profile-dirty { root.apply-section("name"); } root.confirm-delete = false; root.select-slot(i); if root.page < 2 { root.page = 2; } }
                 }
 
                 Rectangle { height: 14px; }
@@ -418,7 +427,7 @@ export component AppWindow inherits Window {
                         }
                     }
                 }
-                if page >= 2 && profile-loaded: VerticalLayout {
+                if page >= 2 && profile-loaded && slot-used: VerticalLayout {
                     alignment: center;
                     TextField {
                         width: 260px;
@@ -427,6 +436,18 @@ export component AppWindow inherits Window {
                         edited(t) => { root.form.name = t; root.form-changed("name"); }
                         accepted => { root.apply-section("name"); }
                         left => { root.apply-section("name"); }
+                    }
+                }
+                if page >= 2 && profile-loaded && slot-used && linked && profile-slot != profile-active-slot: VerticalLayout {
+                    alignment: center;
+                    GhostButton {
+                        text: root.confirm-delete ? @tr("Confirmar exclusão") : @tr("Apagar perfil");
+                        on: root.confirm-delete;
+                        width: 170px;
+                        clicked => {
+                            if root.confirm-delete { root.confirm-delete = false; root.delete-profile(); }
+                            else { root.confirm-delete = true; }
+                        }
                     }
                 }
                 if profile-loaded: VerticalLayout {
@@ -503,7 +524,16 @@ export component AppWindow inherits Window {
             }
 
             // ---- mapping ----
-            if page == 2 && profile-loaded: VerticalLayout {
+            if page >= 2 && profile-loaded && !slot-used && !(page == 8 && motion-native): EmptySlotPage {
+                vertical-stretch: 1;
+                number: root.profile-slot + 1;
+                linked: root.linked;
+                source: root.copy-source + 1;
+                status: root.profile-status;
+                error: root.profile-error;
+                create(name, copy) => { root.create-profile(name, copy); }
+            }
+            if page == 2 && profile-loaded && slot-used: VerticalLayout {
                 vertical-stretch: 1;
                 spacing: 16px;
                 HorizontalLayout {
@@ -539,7 +569,7 @@ export component AppWindow inherits Window {
                 Text { text: @tr("Aperte os botões e mexa nos analógicos do controle: o botão correspondente acende em verde."); color: Theme.dim; font-size: 12px; horizontal-alignment: center; }
             }
 
-            if page == 3 && profile-loaded: MacrosPage {
+            if page == 3 && profile-loaded && slot-used: MacrosPage {
                 vertical-stretch: 1;
                 linked: root.linked;
                 loading: root.loading;
@@ -572,7 +602,7 @@ export component AppWindow inherits Window {
                 save => { root.macro-save(); }
                 delete => { root.macro-delete(); }
             }
-            if page == 4 && profile-loaded: RangesPage {
+            if page == 4 && profile-loaded && slot-used: RangesPage {
                 vertical-stretch: 1;
                 kind: 0;
                 state: form.sticks-state;
@@ -586,7 +616,7 @@ export component AppWindow inherits Window {
                 commit => { root.apply-section("sticks"); }
                 live: root.live-sticks;
             }
-            if page == 5 && profile-loaded: RangesPage {
+            if page == 5 && profile-loaded && slot-used: RangesPage {
                 vertical-stretch: 1;
                 kind: 1;
                 state: form.triggers-state;
@@ -600,7 +630,7 @@ export component AppWindow inherits Window {
                 commit => { root.apply-section("triggers"); }
                 live: root.live-triggers;
             }
-            if page == 6 && profile-loaded: VibrationPage {
+            if page == 6 && profile-loaded && slot-used: VibrationPage {
                 vertical-stretch: 1;
                 state: form.rumble-state;
                 left: form.rumble-l;
@@ -612,7 +642,7 @@ export component AppWindow inherits Window {
                 commit => { root.apply-section("vibration"); }
                 test => { root.vibration-test(); }
             }
-            if page == 7 && profile-loaded: LightsPage {
+            if page == 7 && profile-loaded && slot-used: LightsPage {
                 vertical-stretch: 1;
                 mode: root.light-mode;
                 ink: root.light-color;
@@ -641,7 +671,7 @@ export component AppWindow inherits Window {
                 down-rate: root.motion-down;
                 recenter => { root.motion-center(); }
             }
-            if page == 8 && profile-loaded && !motion-native: MotionPage {
+            if page == 8 && profile-loaded && slot-used && !motion-native: MotionPage {
                 vertical-stretch: 1;
                 mode <=> root.gyro-mode;
                 activation <=> root.gyro-activation;
@@ -652,7 +682,7 @@ export component AppWindow inherits Window {
                 live: root.live-sticks;
                 changed => { root.gyro-changed(); }
             }
-            if (page == 2 || page == 4 || page == 5 || page == 6 || page == 7 || page == 8) && profile-loaded: HorizontalLayout {
+            if (page == 2 || page == 4 || page == 5 || page == 6 || page == 7 || page == 8) && profile-loaded && slot-used: HorizontalLayout {
                 spacing: 12px;
                 Text {
                     horizontal-stretch: 1;
