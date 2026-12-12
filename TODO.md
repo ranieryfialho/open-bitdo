@@ -3,41 +3,21 @@
 O que falta, em ordem. Atualizado em 2026-12-12.
 Os detalhes técnicos estão em [docs/protocol/ultimate2.md](docs/protocol/ultimate2.md).
 
-Situação atual: no **Ultimate 2 Wireless** (cabo e receptor 2.4G), o app lê e
-grava perfis, mapeamento, analógicos, gatilhos, vibração, macros, luzes,
-giroscópio e nome, cria e apaga perfis e mostra a bateria.
+Situação atual (1.0.0): no **Ultimate 2 Wireless**, por cabo e receptor 2.4G, o
+app lê e grava perfis, mapeamento, analógicos, gatilhos, vibração, macros,
+luzes, giroscópio e nome, cria e apaga perfis e mostra a bateria. Por Bluetooth,
+mostra bateria, entradas e movimento e testa a vibração. O dono conferiu as
+funções no controle em 2026-12-12.
 
-## 1. Instalação
+## 1. Publicação
 
-- [ ] **Flatpak** (começar por ele): gerar `packaging/flatpak/cargo-sources.json`
-  com o `flatpak-cargo-generator.py`, rodar `make flatpak` e conferir o acesso
-  ao controle no modo normal e no D-input, o seletor de arquivo (portal
-  `FileChooser`) e o botão "Configurar acesso".
-- [ ] AppImage: instalar o `appimagetool` e rodar `make appimage`.
-- [ ] Instalar e testar o `.deb`, o `.rpm`, o `.apk` e o pacote do Arch.
-- [ ] AUR: testar `packaging/aur/PKGBUILD` com `makepkg`.
+- [ ] AUR: publicar `packaging/aur/PKGBUILD` (precisa de uma conta no AUR; testar com `makepkg`).
+- [ ] Flathub: trocar `--share=network` por um `cargo-sources.json`.
 
-## 2. Publicação
+## 2. Extras para depois
 
-- [ ] Decidir o nome: o repositório é `open-bitdo` e o projeto é `open-bitdo`.
-  Se renomear o repositório, atualizar as URLs (Cargo.toml, nfpm, PKGBUILD, metainfo).
-- [ ] Escolher o ID final do app (hoje `io.github.ranieryfialho.OpenBitDo`; o padrão do
-  Flathub seria `io.github.ranieryfialho.…`) e renomear os arquivos em
-  `packaging/` e no `Makefile`.
-- [ ] Criar a primeira release (tag `v*`). O `release.yml` nunca rodou.
-
-## 3. Conferir no controle (só o dono consegue)
-
-- [ ] Botões traseiros L4, R4, PL e PR remapeados, e a posição de cada um no desenho.
-- [ ] Efeito dos ajustes de gatilho, e o que "início" faz nos analógicos e gatilhos.
-- [ ] Luzes: aparência, intensidade e qual LED da tela é qual no anel.
-- [ ] Macros: repetições "Sem parar", "Vezes" e o intervalo.
-- [ ] D-input: vibração, mapeamento na tela, direções do giroscópio e bateria.
-- [ ] Modo normal: mirar segurando o L4 com o giroscópio como analógico.
-
-## 4. Extras para depois
-
-- [ ] Bluetooth (o modelo Bluetooth usa outro ID, 0x600f, e outro código no app oficial).
+- [ ] O modelo Ultimate 2 **Bluetooth** (outro controle, ID 0x600f).
+- [ ] Configurar por Bluetooth (o controle não expõe o canal de configuração).
 - [ ] Macros: reordenar passos e salvar em arquivo.
 - [ ] "Restaurar padrão" por seção inteira (falta saber o flag que o controle espera).
 - [ ] Combos: saber se o controle aceita Turbo, Home, Menu ou Captura junto com um botão.

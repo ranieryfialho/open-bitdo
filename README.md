@@ -4,8 +4,13 @@ Gerenciador de código aberto para controles 8BitDo no Linux, inspirado no
 *8BitDo Ultimate Software V2* (que só existe para Windows). Projeto da
 comunidade, **sem vínculo com a 8BitDo**.
 
-Testado em um **8BitDo Ultimate 2 Wireless**, por cabo USB e pelo receptor
-2.4G. Outros modelos e o Bluetooth ainda não são suportados.
+Testado em um **8BitDo Ultimate 2 Wireless**. Outros modelos ainda não são
+suportados.
+
+| Conexão | Configurar | Bateria | Giroscópio e vibração |
+|---|---|---|---|
+| Cabo USB e receptor 2.4G | ✅ | ✅ | ✅ |
+| Bluetooth | ❌ o controle não aceita | ✅ | ✅ |
 
 ## O que o app faz
 
@@ -25,35 +30,37 @@ em **Gravar no controle**). Antes de cada gravação o app guarda uma cópia em
 `~/.local/share/open-bitdo/backups/`, relê o que gravou e desfaz se não
 conferir. O botão **Voltar ao que era ao abrir** desfaz os ajustes da sessão.
 
-Temas do app oficial, atualização de firmware e Bluetooth não estão
-implementados.
+Temas do app oficial e atualização de firmware não estão implementados.
 
 ## Como ligar o controle
 
 | Como ligar | Modo | Para que serve |
 |---|---|---|
-| **Home** | Normal (Xbox) | Jogar e configurar pelo app |
+| **Home**, no cabo ou no receptor | Normal (Xbox) | Jogar e configurar pelo app |
 | Segurar **B** e apertar **Home** | D-input | Giroscópio bruto, como no Switch (a Steam usa o sensor) |
+| Bluetooth | Como o D-input | Jogar sem fio, com giroscópio |
 
-No modo D-input o controle não aceita configuração: o app mostra os botões, os
-analógicos, o movimento e testa a vibração. Desligue e ligue só com **Home**
-para voltar a configurar.
-
-## O que ainda não foi conferido no controle
-
-As gravações são relidas e conferidas, mas estes efeitos físicos ainda não
-foram confirmados: botões traseiros remapeados, ajustes dos gatilhos, aparência
-das luzes, repetições "Sem parar" e "Vezes" das macros, e vibração e direções
-do giroscópio no modo D-input.
+No D-input e no Bluetooth o controle não aceita configuração: o app mostra a
+bateria, os botões, os analógicos e o movimento, e testa a vibração. Para
+configurar, use o cabo ou o receptor e ligue só com **Home**.
 
 ## Instalação
 
-Ainda não há versão publicada: por enquanto,
-[compile a partir do código](#compilar-a-partir-do-código). Os pacotes (`.deb`,
-`.rpm`, Arch, Alpine, AppImage, Flatpak e `.tar.gz`) estão preparados, mas ainda
-não foram instalados e testados.
+Baixe o arquivo da sua distribuição na página de
+[**Releases**](https://github.com/ranieryfialho/open-bitdo/releases/latest):
 
-Para o seu usuário acessar o controle, o app mostra o botão **Configurar
+| Distribuição | Arquivo | Como instalar |
+|---|---|---|
+| Debian, Ubuntu, Mint, Pop!_OS | `.deb` | `sudo apt install ./open-bitdo_*.deb` |
+| Fedora, openSUSE | `.rpm` | `sudo dnf install ./open-bitdo-*.rpm` |
+| Arch, Manjaro | `.pkg.tar.zst` | `sudo pacman -U open-bitdo-*.pkg.tar.zst` |
+| Alpine | `.apk` | `sudo apk add --allow-untrusted ./open-bitdo_*.apk` |
+| Qualquer distribuição | `.AppImage` | `chmod +x` no arquivo e execute |
+| Qualquer distribuição | `.flatpak` | `flatpak install ./open-bitdo.flatpak` |
+| Qualquer distribuição | `.tar.gz` | extraia e copie `usr/` |
+
+Os pacotes `.deb`, `.rpm`, Arch e Alpine já configuram o acesso ao controle.
+No AppImage, no Flatpak e no `.tar.gz`, o app mostra o botão **Configurar
 acesso** (pede a senha uma única vez). À mão, é o mesmo que:
 
 ```sh

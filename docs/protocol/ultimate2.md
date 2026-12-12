@@ -15,9 +15,9 @@ Every fact below is labelled:
 
 | Mode | VID:PID | Interfaces / usage pages | Source |
 |---|---|---|---|
-| Wired (USB cable) | 2dc8:???? | ? | Unknown |
-| 2.4G dongle | 2dc8:???? | ? | Unknown |
-| Bluetooth | 2dc8:???? | ? | Unknown |
+| Wired (USB cable) | 2dc8:310b | interface 2, `ff7a` | Confirmed |
+| 2.4G dongle | 2dc8:310b (0x6013 with no controller) | interface 2, `ff7a` | Confirmed |
+| Bluetooth | 2dc8:6012 | gamepad | Confirmed (see "Bluetooth" below) |
 
 The official app's `AdvanceSuper.Hid.VIDPID` table (Derived) names
 **`PID_Ultimate2 = 0x6012`** and **`PID_Ultimate2RR = 0x6013`**. In that table
@@ -384,7 +384,7 @@ configuration read and section writes work there with `Framing::Direct`
 (sticks write+undo, button table write+undo, read back). With no controller
 connected the receiver shows as 2dc8:6013 and does not answer. This replaces the
 earlier note that reading failed over the receiver. Some earlier "USB cable"
-results may have gone through the receiver. Bluetooth is untested.
+results may have gone through the receiver. Bluetooth has no configuration channel (see below).
 
 ### Vibration (2026-12-12)
 
@@ -520,3 +520,12 @@ the battery percent: it read 80 on the receiver and, once on the cable, rose
 this channel does not tell the charging state (the D-input report does).
 The 0x06 command of
 `_GetBattery` (above) stays unanswered.
+
+## Bluetooth
+
+**Confirmed** (2026-12-12, Ultimate 2 Wireless): the controller shows up as
+2dc8:6012 on bus 0005, with the same input report as D-input (id 1, 34 bytes,
+about 120 per second; battery in byte 14) and the same rumble output report 5.
+Rumble was verified by the shake it caused on the controller's own motion
+sensor. There is no vendor configuration collection, and no configuration
+command is ever sent there.

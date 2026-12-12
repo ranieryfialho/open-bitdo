@@ -17,7 +17,7 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  NFPM: "2.49.2"
+  NFPM_VERSION: "2.49.2"
 
 jobs:
   # A Release é criada antes, para os jobs só anexarem os arquivos (sem corrida para criar a
@@ -72,7 +72,7 @@ jobs:
       - name: nfpm e appimagetool
         run: |
           case ${{ matrix.arch }} in x86_64) n=x86_64 ;; *) n=arm64 ;; esac
-          curl -fsSL "https://github.com/goreleaser/nfpm/releases/download/v$NFPM/nfpm_${NFPM}_Linux_$n.tar.gz" \
+          curl -fsSL "https://github.com/goreleaser/nfpm/releases/download/v$NFPM_VERSION/nfpm_${NFPM_VERSION}_Linux_$n.tar.gz" \
               | tar -xz -C /usr/local/bin nfpm
           curl -fsSLo /usr/local/bin/appimagetool \
               "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-${{ matrix.arch }}.AppImage"
@@ -124,7 +124,7 @@ jobs:
 
       - name: nfpm
         run: |
-          curl -fsSL "https://github.com/goreleaser/nfpm/releases/download/v$NFPM/nfpm_${NFPM}_Linux_x86_64.tar.gz" \
+          curl -fsSL "https://github.com/goreleaser/nfpm/releases/download/v$NFPM_VERSION/nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz" \
               | tar -xz -C /usr/local/bin nfpm
 
       - name: Gerar o .apk
