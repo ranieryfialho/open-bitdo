@@ -433,3 +433,39 @@ The active mode is **not** in the configuration image.
   colours, static. So the manual's "Rainbow Ring" is most likely the custom
   mode (the factory colours are mixed), and no other animation than the
   hotwheel is known. A rainbow preset was proposed and declined.
+
+### Macros (2026-12-12)
+
+A macro has two parts. Its record in the image (0x1f4, see the table above)
+holds the name (UTF-16BE), trigger button (`key_map`), number of steps
+(`max_steps`, at most 200), `cycles_num` and `interval_ms`; `total_cnt` counts
+the records with steps (Derived, `Handle_Macros_Ultimate`).
+
+The steps are in a separate memory, one 4096-byte area per macro at
+`index * 4096`, four per profile. Commands, argument `gamepad_mode << 8 | slot`,
+payload at most **32** bytes, input reports off around them:
+
+| cmd | Meaning | offset | total | length |
+|---|---|---|---|---|
+| 0x102 | read (`_ReadMacro`) | address | bytes wanted | chunk, payload 0xCC |
+| 0x103 | write (`_WriteMacro`) | address | end address | chunk |
+| 0x104 | erase (`_EraseMacro`), bare header | address | 0 | 4096 |
+
+- **Confirmed** (read over the receiver): 0x102 answers; on a controller with no
+  macros all four areas of profile 1 read 0xff, the same twice.
+- **Confirmed** (receiver): 0x104 erases one area and 0x103 writes it; the
+  bytes read back the same in a later session, and nothing else in the areas or
+  the configuration changed. Records written by the app read back too, and
+  the owner saw a macro play on the controller. Not reported: what
+  `cycles_num` and `interval_ms` do, and how accurate the step times are.
+
+A step is 10 bytes, five little-endian u16 (Derived, `settingMacro`,
+`MacroStep`): duration in ms (up to 60000), buttons (the low 16 bits of the
+button codes), triggers (L2 high byte, R2 low byte, in `gamepad_mode` 3), left
+stick and right stick (`y << 8 | x`, centre 0x7f7f, y downwards).
+
+Repeat modes (Derived, `MacroSetting::save`): once is `cycles_num` 1 with
+interval 0; "until pressed again" is 0xffffffff; a number of times is that
+number; the last two use `interval_ms`. `key_map` is the identity bit of the
+physical button (P1..P4 for the extra ones), and the button table is not
+changed.

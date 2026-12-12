@@ -4,6 +4,8 @@ import { Icon } from "icons.slint";
 import { PrimaryButton, GhostButton, TextField, Card, Pill, Spinner } from "widgets.slint";
 import { PadView, ButtonRow } from "pad.slint";
 import { LightsPage } from "lights.slint";
+import { MacrosPage, MacroRow } from "macros.slint";
+export { MacroRow }
 import { SlotForm, SlotCard, RangesPage, VibrationPage, InfoPage, WelcomePage } from "profile.slint";
 
 export { SlotForm, SlotCard, ButtonRow }
@@ -155,6 +157,36 @@ export component AppWindow inherits Window {
     in property <bool> busy;
     // Reading the profiles from the controller.
     in property <bool> loading;
+    // Macros page; the state lives in app/src/macros.rs.
+    in property <[string]> macro-titles;
+    in property <int> macro-selected;
+    in property <string> macro-name;
+    in property <[string]> macro-triggers;
+    in property <int> macro-trigger;
+    in property <int> macro-mode;
+    in property <int> macro-times;
+    in property <int> macro-interval;
+    in property <[MacroRow]> macro-steps;
+    in property <int> macro-total;
+    in property <[string]> macro-taps;
+    in property <bool> macro-exists;
+    in property <bool> macro-dirty;
+    in property <bool> macro-recording;
+    in property <string> macro-status;
+    in property <bool> macro-error;
+    callback macros-open();
+    callback macros-read();
+    callback macro-select(int);
+    callback macro-renamed(string);
+    callback macro-set-trigger(int);
+    callback macro-set-repeat(int, int, int);
+    callback macro-record();
+    callback macro-tap(int);
+    callback macro-step-ms(int, string);
+    callback macro-step-delete(int);
+    callback macro-save();
+    callback macro-delete();
+    callback macro-written();
     // Sticks and triggers are written to the controller when a slider is let go.
     in property <bool> writing;
     // The open profile is the controller's own: changes are written to it.
@@ -336,7 +368,7 @@ export component AppWindow inherits Window {
                 NavItem { label: @tr("Analógicos"); icon: 3; active: page == 4; clicked => { root.page = 4; } }
                 NavItem { label: @tr("Gatilhos"); icon: 4; active: page == 5; clicked => { root.page = 5; } }
                 NavItem { label: @tr("Vibração"); icon: 5; active: page == 6; clicked => { root.page = 6; } }
-                NavItem { label: @tr("Macros"); icon: 2; active: page == 3; trailing: @tr("em breve"); clicked => { root.page = 3; } }
+                NavItem { label: @tr("Macros"); icon: 2; active: page == 3; clicked => { root.page = 3; } }
                 NavItem { label: @tr("Iluminação"); icon: 6; active: page == 7; clicked => { root.page = 7; } }
                 NavItem { label: @tr("Movimento"); icon: 7; active: page == 8; trailing: @tr("em breve"); clicked => { root.page = 8; } }
 
@@ -491,7 +523,39 @@ export component AppWindow inherits Window {
                 Text { text: @tr("Aperte os botões e mexa nos analógicos do controle: o botão correspondente acende em verde."); color: Theme.dim; font-size: 12px; horizontal-alignment: center; }
             }
 
-            if page == 3 && profile-loaded: InfoPage { vertical-stretch: 1; title: @tr("Macros"); icon: 2; info: form.macro-info; }
+            if page == 3 && profile-loaded: MacrosPage {
+                vertical-stretch: 1;
+                linked: root.linked;
+                loading: root.loading;
+                slot: root.profile-slot;
+                titles: root.macro-titles;
+                selected: root.macro-selected;
+                name: root.macro-name;
+                triggers: root.macro-triggers;
+                trigger: root.macro-trigger;
+                mode: root.macro-mode;
+                times: root.macro-times;
+                interval: root.macro-interval;
+                steps: root.macro-steps;
+                total: root.macro-total;
+                taps: root.macro-taps;
+                exists: root.macro-exists;
+                dirty: root.macro-dirty;
+                recording: root.macro-recording;
+                status: root.macro-status;
+                error: root.macro-error;
+                open => { root.macros-open(); }
+                select(i) => { root.macro-select(i); }
+                renamed(t) => { root.macro-renamed(t); }
+                set-trigger(i) => { root.macro-set-trigger(i); }
+                set-repeat(m, n, ms) => { root.macro-set-repeat(m, n, ms); }
+                record => { root.macro-record(); }
+                tap(i) => { root.macro-tap(i); }
+                step-ms(i, t) => { root.macro-step-ms(i, t); }
+                step-delete(i) => { root.macro-step-delete(i); }
+                save => { root.macro-save(); }
+                delete => { root.macro-delete(); }
+            }
             if page == 4 && profile-loaded: RangesPage {
                 vertical-stretch: 1;
                 kind: 0;

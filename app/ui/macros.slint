@@ -1,0 +1,215 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { GhostButton, PrimaryButton, TextField, Card, Pill } from "widgets.slint";
+
+export struct MacroRow { text: string, ms: string }
+
+component Chip inherits Rectangle {
+    in property <string> text;
+    in property <bool> on: false;
+    callback clicked();
+    height: 30px;
+    min-width: 44px;
+    border-radius: 8px;
+    background: on ? Theme.accent.with-alpha(0.22) : ta.has-hover ? Theme.surface-3 : Theme.surface-2;
+    border-width: 1px;
+    border-color: on ? Theme.accent : Theme.border;
+    Text { text: root.text; color: root.on ? Theme.text : Theme.dim; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+export component MacrosPage inherits VerticalLayout {
+    // Macros are read from and written to the controller, so it must be there.
+    in property <bool> linked;
+    in property <bool> loading;
+    in property <int> slot;
+    in property <[string]> titles;
+    in property <int> selected;
+    in property <string> name;
+    in property <[string]> triggers;
+    in property <int> trigger;
+    // 0 once, 1 until pressed again, 2 a number of times.
+    in property <int> mode;
+    in property <int> times;
+    in property <int> interval;
+    in property <[MacroRow]> steps;
+    in property <int> total;
+    in property <[string]> taps;
+    in property <bool> exists;
+    in property <bool> dirty;
+    in property <bool> recording;
+    in property <string> status;
+    in property <bool> error;
+    callback open();
+    callback select(int);
+    callback renamed(string);
+    callback set-trigger(int);
+    callback set-repeat(int, int, int);
+    callback record();
+    callback tap(int);
+    callback step-ms(int, string);
+    callback step-delete(int);
+    callback save();
+    callback delete();
+    spacing: 12px;
+
+    property <bool> ready: linked && !loading;
+    init => { root.open(); }
+    changed ready => { root.open(); }
+    changed slot => { root.open(); }
+    // Typing breaks a field's binding, so switching macros sets it again.
+    changed name => { name-field.text = root.name; }
+    changed selected => { name-field.text = root.name; }
+
+    if !linked: Text { text: @tr("Conecte o controle para ver e gravar macros."); color: Theme.dim; }
+
+    HorizontalLayout {
+        spacing: 8px;
+        for title[i] in root.titles: Chip {
+            text: title;
+            on: i == root.selected;
+            height: 36px;
+            horizontal-stretch: 1;
+            clicked => { root.select(i); }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 12px;
+        vertical-stretch: 1;
+
+        VerticalLayout {
+            width: 320px;
+            alignment: start;
+            spacing: 12px;
+            Card {
+                title: @tr("Nome");
+                name-field := TextField {
+                    text: root.name;
+                    placeholder: @tr("Até 15 letras");
+                    edited(t) => { root.renamed(t); }
+                }
+            }
+            Card {
+                title: @tr("Botão que dispara");
+                for row in 4: HorizontalLayout {
+                    spacing: 6px;
+                    for col in 4: Chip {
+                        property <int> i: row * 4 + col;
+                        text: i < root.triggers.length ? root.triggers[i] : "";
+                        on: i == root.trigger;
+                        horizontal-stretch: 1;
+                        clicked => { root.set-trigger(i); }
+                    }
+                }
+            }
+            Card {
+                title: @tr("Repetição");
+                HorizontalLayout {
+                    spacing: 6px;
+                    Chip { text: @tr("Uma vez"); on: root.mode == 0; horizontal-stretch: 1; clicked => { root.set-repeat(0, root.times, 0); } }
+                    Chip { text: @tr("Sem parar"); on: root.mode == 1; horizontal-stretch: 1; clicked => { root.set-repeat(1, root.times, root.interval); } }
+                    Chip { text: @tr("Vezes"); on: root.mode == 2; horizontal-stretch: 1; clicked => { root.set-repeat(2, root.times, root.interval); } }
+                }
+                if root.mode == 2: HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: @tr("Quantas vezes"); color: Theme.dim; vertical-alignment: center; horizontal-stretch: 1; }
+                    TextField {
+                        width: 90px;
+                        text: root.times;
+                        property <int> stored: root.times;
+                        changed stored => { self.text = root.times; }
+                        accepted(t) => { root.set-repeat(2, t.to-float(), root.interval); }
+                        left => { root.set-repeat(2, self.text.to-float(), root.interval); }
+                    }
+                }
+                if root.mode != 0: HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: @tr("Intervalo (ms)"); color: Theme.dim; vertical-alignment: center; horizontal-stretch: 1; }
+                    TextField {
+                        width: 90px;
+                        text: root.interval;
+                        property <int> stored: root.interval;
+                        changed stored => { self.text = root.interval; }
+                        accepted(t) => { root.set-repeat(root.mode, root.times, t.to-float()); }
+                        left => { root.set-repeat(root.mode, root.times, self.text.to-float()); }
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            border-radius: Theme.radius;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border;
+            VerticalLayout {
+                padding: 16px;
+                spacing: 10px;
+                HorizontalLayout {
+                    spacing: 10px;
+                    Text { text: @tr("Passos: {} · {} ms", root.steps.length, root.total); color: Theme.text; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
+                    if root.dirty: VerticalLayout { alignment: center; Pill { text: @tr("não gravada"); on: true; } }
+                    GhostButton {
+                        text: root.recording ? @tr("■ Parar") : @tr("● Gravar do controle");
+                        on: root.recording;
+                        width: 190px;
+                        clicked => { root.record(); }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 5px;
+                    Text { text: @tr("Adicionar:"); color: Theme.dim; font-size: 12px; vertical-alignment: center; }
+                    for tap[i] in root.taps: Chip { text: tap; min-width: 30px; horizontal-stretch: 1; clicked => { root.tap(i); } }
+                }
+                ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        alignment: start;
+                        spacing: 6px;
+                        if root.steps.length == 0: Text { text: @tr("Sem passos. Grave do controle ou adicione botões acima. O botão que dispara pode ser qualquer um dos 16."); color: Theme.dim; font-size: 12px; wrap: word-wrap; }
+                        for step[i] in root.steps: Rectangle {
+                            height: 38px;
+                            border-radius: 8px;
+                            background: Theme.surface-2;
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 4px;
+                                spacing: 8px;
+                                Text { text: i + 1; width: 28px; color: Theme.faint; vertical-alignment: center; }
+                                Text { text: step.text; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                                VerticalLayout {
+                                    alignment: center;
+                                    TextField {
+                                        width: 74px;
+                                        height: 30px;
+                                        font-size: 12px;
+                                        text: step.ms;
+                                        accepted(t) => { root.step-ms(i, t); }
+                                        left => { root.step-ms(i, self.text); }
+                                    }
+                                }
+                                Text { text: "ms"; color: Theme.dim; font-size: 12px; vertical-alignment: center; }
+                                VerticalLayout { alignment: center; Chip { text: "✕"; min-width: 30px; clicked => { root.step-delete(i); } } }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 12px;
+        Text {
+            horizontal-stretch: 1;
+            text: root.status != "" ? root.status : @tr("As macros só vão para o controle ao clicar em Gravar.");
+            color: root.error ? Theme.danger : Theme.dim;
+            font-size: 12px;
+            wrap: word-wrap;
+            vertical-alignment: center;
+        }
+        if root.exists: GhostButton { text: @tr("Apagar macro"); width: 150px; clicked => { root.delete(); } }
+        PrimaryButton { text: @tr("Gravar no controle"); enabled: root.ready && !root.recording && root.steps.length > 0; clicked => { root.save(); } }
+    }
+}

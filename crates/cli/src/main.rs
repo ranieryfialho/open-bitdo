@@ -50,6 +50,21 @@ enum Probe {
     Battery,
     /// Read which light mode the controller is in.
     Theme,
+    /// Read the start of a macro's step memory.
+    Macro {
+        /// Profile, 0..=2.
+        #[arg(long, default_value_t = 0, value_parser = clap::value_parser!(u8).range(..3))]
+        slot: u8,
+        /// Macro, 0..=3.
+        #[arg(long, default_value_t = 0, value_parser = clap::value_parser!(u8).range(..4))]
+        index: u8,
+        /// Bytes to read, up to 4096.
+        #[arg(long, default_value_t = 64, value_parser = clap::value_parser!(u16).range(1..=4096))]
+        len: u16,
+        /// `gamepad_mode` of the profile (3 on the tested controller).
+        #[arg(long, default_value_t = 3)]
+        mode: u8,
+    },
     /// Read the Ultimate 2 configuration (profiles) and print it.
     Config {
         /// Also save the raw 1592-byte image to this file.
@@ -60,6 +75,29 @@ enum Probe {
 
 #[derive(Subcommand)]
 enum WriteCmd {
+    /// Replace or erase the steps of one macro. Only the step memory: the
+    /// macro's record in the configuration image is not touched. The old
+    /// 4096 bytes are saved first and the result is read back.
+    Macro {
+        /// Profile, 0..=2.
+        #[arg(long, value_parser = clap::value_parser!(u8).range(..3))]
+        slot: u8,
+        /// Macro, 0..=3.
+        #[arg(long, value_parser = clap::value_parser!(u8).range(..4))]
+        index: u8,
+        /// Raw steps to write, 10 bytes each.
+        #[arg(long, required_unless_present = "erase", conflicts_with = "erase")]
+        from_file: Option<PathBuf>,
+        /// Leave the macro's area empty.
+        #[arg(long)]
+        erase: bool,
+        /// `gamepad_mode` of the profile (3 on the tested controller).
+        #[arg(long, default_value_t = 3)]
+        mode: u8,
+        /// Where to save the old area (never overwritten).
+        #[arg(long)]
+        backup: PathBuf,
+    },
     /// Change the stick ranges of one profile slot on the controller.
     ///
     /// Safety: the whole image is read first and saved to a backup file
@@ -160,6 +198,27 @@ fn main() -> Result<()> {
         Command::Config { .. } => unreachable!("handled above"),
         Command::Write {
             what:
+                WriteCmd::Macro {
+                    slot,
+                    index,
+                    from_file,
+                    erase: _,
+                    mode,
+                    backup,
+                },
+        } => {
+            let data = match from_file {
+                Some(path) => std::fs::read(path)?,
+                None => Vec::new(),
+            };
+            manager.write_macro(mode, slot, index.into(), &data, &backup)?;
+            println!(
+                "macro {index} do slot {slot}: {} bytes gravados e conferidos",
+                data.len()
+            );
+        }
+        Command::Write {
+            what:
                 WriteCmd::Sticks {
                     slot,
                     left,
@@ -258,6 +317,21 @@ fn main() -> Result<()> {
             }
         }
         Command::Probe { what: Probe::Theme } => println!("light mode: {}", manager.read_theme()?),
+        Command::Probe {
+            what:
+                Probe::Macro {
+                    slot,
+                    index,
+                    len,
+                    mode,
+                },
+        } => {
+            let data = manager.read_macro(mode, slot, index.into(), len.into())?;
+            for (n, row) in data.chunks(16).enumerate() {
+                let hex: Vec<String> = row.iter().map(|b| format!("{b:02x}")).collect();
+                println!("{:04x}  {}", n * 16, hex.join(" "));
+            }
+        }
         Command::Probe {
             what: Probe::Config { save },
         } => {

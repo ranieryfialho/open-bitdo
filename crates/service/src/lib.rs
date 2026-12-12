@@ -8,6 +8,20 @@ use o8_core::{BatteryStatus, Connection, DeviceInfo, Error, Model, Result};
 use o8_hid::HidBackend;
 pub use o8_protocol::ultimate2::config::{Verdict, WriteReport};
 pub use o8_protocol::ultimate2::image::{self as u2_image, ConfigImage};
+pub use o8_protocol::ultimate2::macros::{self, MacroStep};
+
+/// A macro as the app edits it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Macro {
+    pub name: String,
+    /// Bit of the physical button that plays it.
+    pub trigger: u32,
+    /// Times to play; `u32::MAX` repeats until pressed again (the official
+    /// app's loop mode).
+    pub cycles: u32,
+    pub interval_ms: u32,
+    pub steps: Vec<MacroStep>,
+}
 
 /// The two sections that hold a left/right pair of ranges.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -327,6 +341,169 @@ impl Manager {
             |_, edited| edited.set_name(slot, name),
             confirm,
         )
+    }
+
+    /// The first `len` bytes of a macro's step memory. Read-only.
+    pub fn read_macro(&mut self, mode: u8, slot: u8, index: usize, len: usize) -> Result<Vec<u8>> {
+        self.with_session(|s| s.read_macro(mode, slot, index, len))
+    }
+
+    /// Replaces a macro's steps with `data` (empty: just erases it). The old
+    /// area is saved to `backup` first, the whole area is read back after,
+    /// and the old bytes are put back if it does not match.
+    pub fn write_macro(
+        &mut self,
+        mode: u8,
+        slot: u8,
+        index: usize,
+        data: &[u8],
+        backup: &Path,
+    ) -> Result<()> {
+        if usize::from(slot) >= u2_image::SLOTS || index >= macros::PER_PROFILE {
+            return Err(Error::Protocol(format!(
+                "there is no macro {index} in slot {slot}"
+            )));
+        }
+        if data.len() > macros::MAX_STEPS * macros::STEP_LEN {
+            return Err(Error::Protocol(format!(
+                "a macro holds at most {} steps",
+                macros::MAX_STEPS
+            )));
+        }
+        self.with_session(|s| {
+            let before = s.read_macro(mode, slot, index, macros::AREA_LEN)?;
+            if let Some(dir) = backup.parent() {
+                std::fs::create_dir_all(dir)?;
+            }
+            let mut file = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(backup)?;
+            std::io::Write::write_all(&mut file, &before)?;
+            file.sync_all()?;
+
+            let mut put = |bytes: &[u8]| -> Result<bool> {
+                s.erase_macro(mode, slot, index)?;
+                if !bytes.is_empty() {
+                    s.write_macro(mode, slot, index, bytes)?;
+                }
+                let mut wanted = bytes.to_vec();
+                wanted.resize(macros::AREA_LEN, 0xff);
+                Ok(s.read_macro(mode, slot, index, macros::AREA_LEN)? == wanted)
+            };
+            let failure = match put(data) {
+                Ok(true) => return Ok(()),
+                Ok(false) => "the macro reads back different".to_owned(),
+                Err(e) => e.to_string(),
+            };
+            let used = before.iter().rposition(|&b| b != 0xff).map_or(0, |i| i + 1);
+            let restored = matches!(put(&before[..used]), Ok(true));
+            Err(Error::Protocol(format!(
+                "{failure}; {}",
+                if restored {
+                    "the old content was put back".to_owned()
+                } else {
+                    format!("restore it from {}", backup.display())
+                }
+            )))
+        })
+    }
+
+    /// The four macros of a profile, read from the controller.
+    pub fn read_macros(&mut self, slot: usize) -> Result<[Option<Macro>; macros::PER_PROFILE]> {
+        if slot >= u2_image::SLOTS {
+            return Err(Error::Protocol(format!("slot {slot} does not exist")));
+        }
+        self.with_session(|s| {
+            let img = s.read_image()?;
+            let mut out: [Option<Macro>; macros::PER_PROFILE] = Default::default();
+            let all = img.macros(slot);
+            if !img.slot_in_use(slot) || all.flag != u2_image::FLAG_ENABLED {
+                return Ok(out);
+            }
+            for (i, record) in all.records.iter().enumerate() {
+                if !record.in_use() {
+                    continue;
+                }
+                let len = usize::from(record.max_steps) * macros::STEP_LEN;
+                let bytes = s.read_macro(img.gamepad_mode() as u8, slot as u8, i, len)?;
+                out[i] = Some(Macro {
+                    name: record.title(),
+                    trigger: record.key_map,
+                    cycles: record.cycles,
+                    interval_ms: record.interval_ms,
+                    steps: macros::decode_steps(&bytes),
+                });
+            }
+            Ok(out)
+        })
+    }
+
+    /// Stores a macro, or removes it (`None`). Steps go to the macro memory
+    /// and then the record into the configuration; when removing, the record
+    /// goes first. Backups of both are written to `backup_dir`.
+    pub fn save_macro(
+        &mut self,
+        slot: usize,
+        index: usize,
+        new: Option<&Macro>,
+        backup_dir: &Path,
+    ) -> Result<()> {
+        if let Some(m) = new
+            && (m.trigger == 0 || m.steps.is_empty() || m.steps.len() > macros::MAX_STEPS)
+        {
+            return Err(Error::Protocol(
+                "a macro needs a trigger button and 1 to 200 steps".into(),
+            ));
+        }
+        let img = self.read_config()?;
+        if slot >= u2_image::SLOTS || !img.slot_in_use(slot) {
+            return Err(Error::Protocol(format!(
+                "slot {slot} is empty; there is no profile to change"
+            )));
+        }
+        let mode = img.gamepad_mode() as u8;
+        let mut record = u2_image::MacroRecord::empty(mode);
+        if let Some(m) = new {
+            record.set_title(&m.name);
+            record.max_steps = m.steps.len() as u16;
+            record.key_map = m.trigger;
+            record.cycles = m.cycles;
+            record.interval_ms = m.interval_ms;
+        }
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis());
+        let steps_backup = backup_dir.join(format!("antes-macro-{slot}-{index}-{stamp}.bin"));
+        let record_backup = backup_dir.join(format!("antes-macros-{slot}-{stamp}.bin"));
+        let data = new.map_or_else(Vec::new, |m| macros::encode_steps(&m.steps));
+        if new.is_some() {
+            self.write_macro(mode, slot as u8, index, &data, &steps_backup)?;
+        }
+        let report = self.write_record(
+            slot,
+            u2_image::Section::Macros,
+            true,
+            &record_backup,
+            |_, edited| {
+                let mut all = edited.macros(slot);
+                all.put(index, record);
+                edited.set_macros(slot, all);
+            },
+            |_, _| true,
+        )?;
+        if let Some(report) = report
+            && !matches!(report.verdict, Verdict::Verified { .. })
+        {
+            return Err(Error::Protocol(format!(
+                "the macro record did not verify; image saved in {}",
+                record_backup.display()
+            )));
+        }
+        if new.is_none() {
+            self.write_macro(mode, slot as u8, index, &data, &steps_backup)?;
+        }
+        Ok(())
     }
 
     /// Which light mode the controller is in (see [`LightMode`]). Read-only.

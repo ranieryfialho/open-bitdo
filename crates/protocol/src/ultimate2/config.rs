@@ -39,6 +39,7 @@ use std::time::{Duration, Instant};
 use o8_core::{Error, Result, Transport};
 
 use super::image::{ConfigImage, IMAGE_LEN, Section, crc16};
+use super::macros::{AREA_LEN, PER_PROFILE};
 
 /// Output report ID of configuration commands.
 pub const OUT_REPORT_ID: u8 = 0x81;
@@ -51,6 +52,8 @@ pub const REPORT_LEN: usize = 64;
 pub const HEADER_LEN: usize = 16;
 /// Largest payload per report.
 pub const MAX_CHUNK: usize = 45;
+/// Largest payload of the macro memory commands.
+pub const MACRO_CHUNK: usize = 32;
 
 /// Header command values.
 pub mod cmd {
@@ -68,6 +71,13 @@ pub mod cmd {
     pub const THEME_WRITE: u16 = 0x40;
     /// Read the light mode; the reply's first data byte is the mode.
     pub const THEME_READ: u16 = 0x41;
+    /// Macro memory. The argument is `gamepad_mode << 8 | slot` and the
+    /// offset is an address in that profile's area.
+    pub const MACRO_READ: u16 = 0x102;
+    /// The header's total is the end address of the write.
+    pub const MACRO_WRITE: u16 = 0x103;
+    /// A bare header whose length field says how many bytes to erase.
+    pub const MACRO_ERASE: u16 = 0x104;
     /// "Is a controller there?" Reply data byte 0 is 1 when it is.
     pub const CONNECTED: u16 = 0x120;
 }
@@ -424,6 +434,123 @@ impl<'t> Session<'t> {
         self.save()
     }
 
+    /// Address range of macro `index` of a profile, `len` bytes long.
+    fn macro_range(index: usize, len: usize) -> Range<usize> {
+        assert!(index < PER_PROFILE && len <= AREA_LEN);
+        index * AREA_LEN..index * AREA_LEN + len
+    }
+
+    /// Runs `op` with input reports off, as the official app does around the
+    /// macro memory.
+    fn without_reports<T>(&mut self, op: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+        self.set_input_reports(false)?;
+        let done = op(self);
+        let back = self.set_input_reports(true);
+        let value = done?;
+        back?;
+        Ok(value)
+    }
+
+    /// Reads `len` bytes of a macro's steps (`_ReadMacro`). Read-only.
+    pub fn read_macro(&mut self, mode: u8, slot: u8, index: usize, len: usize) -> Result<Vec<u8>> {
+        let range = Self::macro_range(index, len);
+        let arg = u16::from(mode) << 8 | u16::from(slot);
+        self.without_reports(|s| {
+            let mut out = Vec::with_capacity(len);
+            let mut failures = 0;
+            while out.len() < len {
+                let n = (len - out.len()).min(MACRO_CHUNK);
+                let request = encode(
+                    s.framing,
+                    cmd::MACRO_READ,
+                    arg,
+                    &[0xcc; MACRO_CHUNK][..n],
+                    (range.start + out.len()) as u32,
+                    len as u32,
+                );
+                s.send(&request)?;
+                match s.await_reply(cmd::MACRO_READ)? {
+                    Some((_, data)) if !data.is_empty() => {
+                        out.extend_from_slice(&data[..data.len().min(n)]);
+                        failures = 0;
+                    }
+                    _ => {
+                        failures += 1;
+                        if failures >= s.timing.attempts {
+                            return Err(Error::Timeout);
+                        }
+                    }
+                }
+            }
+            Ok(out)
+        })
+    }
+
+    /// Erases a macro's whole area (`_EraseMacro`).
+    pub fn erase_macro(&mut self, mode: u8, slot: u8, index: usize) -> Result<()> {
+        let range = Self::macro_range(index, AREA_LEN);
+        let header = Header {
+            command: cmd::MACRO_ERASE,
+            argument: u16::from(mode) << 8 | u16::from(slot),
+            length: AREA_LEN as u16,
+            crc: 0,
+            total: 0,
+            offset: range.start as u32,
+        };
+        let report = frame(self.framing, &header, &[]);
+        self.without_reports(|s| {
+            s.send(&report)?;
+            let deadline = Instant::now() + s.timing.save_timeout;
+            loop {
+                if s.read_one(cmd::MACRO_ERASE)?.is_some() {
+                    return Ok(());
+                }
+                if Instant::now() >= deadline {
+                    return Err(Error::Timeout);
+                }
+            }
+        })
+    }
+
+    /// Writes a macro's steps into an erased area (`_WriteMacro`). The data
+    /// is padded to whole chunks with the erased value, 0xff.
+    pub fn write_macro(&mut self, mode: u8, slot: u8, index: usize, data: &[u8]) -> Result<()> {
+        let mut data = data.to_vec();
+        data.resize(data.len().next_multiple_of(MACRO_CHUNK), 0xff);
+        let range = Self::macro_range(index, data.len());
+        let arg = u16::from(mode) << 8 | u16::from(slot);
+        self.without_reports(|s| {
+            let mut done = 0;
+            let mut failures = 0;
+            while done < data.len() {
+                let n = (data.len() - done).min(MACRO_CHUNK);
+                let report = encode(
+                    s.framing,
+                    cmd::MACRO_WRITE,
+                    arg,
+                    &data[done..done + n],
+                    (range.start + done) as u32,
+                    range.end as u32,
+                );
+                s.send(&report)?;
+                sleep(s.timing.after_write_chunk);
+                match s.await_reply(cmd::MACRO_WRITE)? {
+                    Some((ack, _)) if ack.length > 0 => {
+                        done += usize::from(ack.length).min(n);
+                        failures = 0;
+                    }
+                    _ => {
+                        failures += 1;
+                        if failures >= s.timing.attempts {
+                            return Err(Error::Timeout);
+                        }
+                    }
+                }
+            }
+            Ok(())
+        })
+    }
+
     /// Which light mode is active (`_readUltimate2theme`). It is not part of
     /// the configuration image.
     pub fn read_theme(&mut self) -> Result<u8> {
@@ -556,6 +683,9 @@ mod tests {
         /// Number of upcoming WRITE commands whose first byte is stored flipped.
         corrupt: usize,
         theme: u8,
+        /// The macro memory of one profile, and the argument it was used with.
+        macros: Vec<u8>,
+        macro_arg: Option<u16>,
     }
 
     impl FakePad {
@@ -573,6 +703,8 @@ mod tests {
                 reports_on: None,
                 corrupt: 0,
                 theme: 2,
+                macros: vec![0x5a; AREA_LEN * PER_PROFILE],
+                macro_arg: None,
             }
         }
 
@@ -599,8 +731,17 @@ mod tests {
             assert_eq!(report[1], MARKER, "tests use the direct framing");
             self.writes.push(report.to_vec());
             let h = Header::decode(&report[2..18]);
-            let payload = &report[18..18 + usize::from(h.length)];
-            if h.command == cmd::READ || h.command == cmd::WRITE {
+            // The erase length is a count of bytes to erase, not a payload.
+            let carried = if h.command == cmd::MACRO_ERASE {
+                0
+            } else {
+                usize::from(h.length)
+            };
+            let payload = &report[18..18 + carried];
+            if matches!(
+                h.command,
+                cmd::READ | cmd::WRITE | cmd::MACRO_READ | cmd::MACRO_WRITE
+            ) {
                 assert_eq!(h.crc, crc16(payload), "payload CRC");
             }
             let off = h.offset as usize;
@@ -633,6 +774,25 @@ mod tests {
                 cmd::THEME_WRITE => {
                     self.theme = h.argument as u8;
                     self.reply(cmd::THEME_WRITE, &[], 0);
+                }
+                cmd::MACRO_READ => {
+                    self.macro_arg = Some(h.argument);
+                    let n = usize::from(h.length);
+                    let data = self.macros[off..off + n].to_vec();
+                    self.reply(cmd::MACRO_READ, &data, n as u16);
+                }
+                cmd::MACRO_ERASE => {
+                    self.macro_arg = Some(h.argument);
+                    self.macros[off..off + usize::from(h.length)].fill(0xff);
+                    self.reply(cmd::MACRO_ERASE, &[], 0);
+                }
+                cmd::MACRO_WRITE => {
+                    assert!(off + payload.len() <= h.total as usize);
+                    for (at, &b) in (off..).zip(payload) {
+                        // Flash: writing only clears bits.
+                        self.macros[at] &= b;
+                    }
+                    self.reply(cmd::MACRO_WRITE, &[], payload.len() as u16);
                 }
                 other => panic!("unexpected command {other:#x}"),
             }
@@ -898,5 +1058,25 @@ mod tests {
         assert_eq!(session.read_theme().unwrap(), 4);
         assert_eq!(pad.image, before);
         assert_eq!(pad.reports_on, Some(true));
+    }
+
+    #[test]
+    fn macro_memory_erases_writes_and_reads_one_area() {
+        let mut pad = FakePad::new();
+        let data: Vec<u8> = (0..70).collect();
+        let mut s = Session::with_timing(&mut pad, Framing::Direct, fast());
+        s.erase_macro(3, 0, 1).unwrap();
+        s.write_macro(3, 0, 1, &data).unwrap();
+        assert_eq!(s.read_macro(3, 0, 1, 70).unwrap(), data);
+        assert_eq!(pad.macro_arg, Some(0x0300));
+        assert_eq!(pad.reports_on, Some(true));
+        // Only the second area changed, padded with the erased value.
+        assert!(pad.macros[..AREA_LEN].iter().all(|&b| b == 0x5a));
+        assert!(
+            pad.macros[AREA_LEN + 70..AREA_LEN * 2]
+                .iter()
+                .all(|&b| b == 0xff)
+        );
+        assert!(pad.macros[AREA_LEN * 2..].iter().all(|&b| b == 0x5a));
     }
 }

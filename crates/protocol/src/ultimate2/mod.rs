@@ -26,6 +26,7 @@ use crate::ControllerProtocol;
 
 pub mod config;
 pub mod image;
+pub mod macros;
 
 /// Output report ID the official software prepends to every command.
 pub const REPORT_ID: u8 = 0x52;

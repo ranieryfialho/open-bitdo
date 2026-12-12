@@ -1091,7 +1091,7 @@ fn save(path: &Path, img: &mut ConfigImage) -> Result<(), String> {
     std::fs::write(path, img.as_bytes()).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-fn data_dir() -> Result<PathBuf, String> {
+pub fn data_dir() -> Result<PathBuf, String> {
     std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| Path::new(&h).join(".local/share")))

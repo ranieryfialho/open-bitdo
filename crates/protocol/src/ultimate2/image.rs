@@ -157,6 +157,67 @@ pub struct MacroRecord {
     pub interval_ms: u32,
 }
 
+impl Macros {
+    /// Puts `record` at `index` and brings the flag and count up to date. A
+    /// section never written (erased flash) is cleared first.
+    pub fn put(&mut self, index: usize, record: MacroRecord) {
+        if self.flag != FLAG_ENABLED {
+            self.records = [MacroRecord::empty(record.gamepad_mode); 4];
+        }
+        self.records[index] = record;
+        self.flag = FLAG_ENABLED;
+        self.total = self.records.iter().filter(|r| r.in_use()).count() as u8;
+    }
+}
+
+impl MacroRecord {
+    /// A record without a macro.
+    pub fn empty(gamepad_mode: u8) -> Self {
+        MacroRecord {
+            name: [0; NAME_LEN],
+            gamepad_mode,
+            special_flag: 0,
+            max_steps: 0,
+            offset: 0,
+            key_map: 0,
+            cycles: 0,
+            interval_ms: 0,
+        }
+    }
+
+    pub fn in_use(&self) -> bool {
+        (1..=super::macros::MAX_STEPS).contains(&usize::from(self.max_steps))
+    }
+
+    pub fn title(&self) -> String {
+        let units = self
+            .name
+            .chunks(2)
+            .map(|c| u16::from_be_bytes([c[0], c[1]]))
+            .take_while(|&u| u != 0 && u != 0xffff);
+        char::decode_utf16(units)
+            .map(|c| c.unwrap_or('\u{fffd}'))
+            .collect()
+    }
+
+    /// UTF-16 big-endian like the profile name, cut to [`NAME_CHARS`].
+    pub fn set_title(&mut self, title: &str) {
+        self.name = [0; NAME_LEN];
+        let mut at = 0;
+        for c in title.chars() {
+            let mut units = [0u16; 2];
+            let units = c.encode_utf16(&mut units);
+            if at + units.len() > NAME_CHARS {
+                break;
+            }
+            for u in units {
+                self.name[at * 2..at * 2 + 2].copy_from_slice(&u.to_be_bytes());
+                at += 1;
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Macros {
     pub flag: u32,
@@ -713,6 +774,28 @@ mod tests {
             &img.as_bytes()[r.start..r.start + 4],
             &[0x11, 0x09, 0x20, 0x20]
         );
+    }
+
+    #[test]
+    fn macro_records_are_built_and_counted() {
+        let mut r = MacroRecord::empty(3);
+        r.set_title("Combo ção 12345678");
+        assert_eq!(r.title(), "Combo ção 12345");
+        assert_eq!(&r.name[..4], &[0, b'C', 0, b'o']);
+        r.max_steps = 2;
+        let mut all = Macros {
+            flag: u32::MAX,
+            total: 255,
+            records: [MacroRecord {
+                max_steps: u16::MAX,
+                ..MacroRecord::empty(255)
+            }; 4],
+        };
+        all.put(2, r);
+        assert_eq!((all.flag, all.total), (FLAG_ENABLED, 1));
+        assert_eq!(all.records[0], MacroRecord::empty(3));
+        all.put(2, MacroRecord::empty(3));
+        assert_eq!(all.total, 0);
     }
 
     #[test]
