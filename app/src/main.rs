@@ -10,6 +10,7 @@ mod motion;
 mod dev_snapshot;
 mod profile;
 mod rumble;
+mod watch;
 
 use std::rc::Rc;
 use std::time::Duration;
@@ -31,7 +32,8 @@ fn main() -> Result<(), slint::PlatformError> {
     // Ties the window to the desktop entry (icon and name in the task bar).
     let _ = slint::set_xdg_app_id("io.github.ranieryfialho.OpenBitDo");
 
-    profile::init(&ui);
+    // Dropping the timer would stop the watch.
+    let _watch = profile::init(&ui);
     profile::open_from_args(&ui);
     macros::init(&ui);
     motion::start(&ui, |ui, snap| {

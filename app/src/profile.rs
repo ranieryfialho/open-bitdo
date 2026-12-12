@@ -7,13 +7,16 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use o8_service::u2_image::{self, ButtonMap, FLAG_ENABLED, Range8, RangePair, Rumble, button};
 use o8_service::{ConfigImage, LightMode, RangeChange, RangeSection, Verdict, u2_image::SLOTS};
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 use crate::live::Snapshot;
+use crate::watch::{self, Watcher};
 use crate::{AppWindow, ButtonRow, SlotCard, SlotForm};
 
 /// Applies a live input snapshot: lights the physical buttons and moves the sticks.
@@ -1356,6 +1359,33 @@ fn read_from_controller() -> Result<PathBuf, String> {
     Ok(path)
 }
 
+/// The last read of the controller did not work.
+static READ_FAILED: AtomicBool = AtomicBool::new(false);
+
+/// How often the controller's arrival is looked for.
+const WATCH_INTERVAL: Duration = Duration::from_secs(2);
+
+/// Reads the controller when it shows up, as long as the screen holds its
+/// profiles (or nothing yet): another open file is left alone.
+fn watch_controller(ui: &AppWindow, st: Shared) -> Timer {
+    let mut watcher = Watcher::new(watch::present());
+    let timer = Timer::default();
+    let weak = ui.as_weak();
+    timer.start(TimerMode::Repeated, WATCH_INTERVAL, move || {
+        let Some(ui) = weak.upgrade() else { return };
+        {
+            let st = st.borrow();
+            if ui.get_loading() || ui.get_writing() || (st.image.is_some() && !is_linked(&st)) {
+                return;
+            }
+        }
+        if watcher.tick(watch::present(), READ_FAILED.load(Ordering::Acquire)) {
+            sync(&ui, false);
+        }
+    });
+    timer
+}
+
 /// Shows the saved profiles right away (`use_cache`), then reads the
 /// controller in the background and refreshes them. Never writes to the controller.
 pub fn sync(ui: &AppWindow, use_cache: bool) {
@@ -1380,6 +1410,7 @@ pub fn sync(ui: &AppWindow, use_cache: bool) {
             // 0 means unknown: no controller to ask.
             ui.set_light_mode(theme.map_or(0, i32::from));
             let had_profile = ui.get_profile_loaded();
+            READ_FAILED.store(result.is_err(), Ordering::Release);
             match result {
                 Ok(_) if ui.get_profile_dirty() => {
                     status(
@@ -1409,7 +1440,7 @@ pub fn sync(ui: &AppWindow, use_cache: bool) {
     });
 }
 
-pub fn init(ui: &AppWindow) {
+pub fn init(ui: &AppWindow) -> Timer {
     let st: Shared = Rc::default();
     init_writing(ui, &st);
     init_lights(ui, &st);
@@ -1563,7 +1594,7 @@ pub fn init(ui: &AppWindow) {
         ui.invoke_apply_section("buttons".into());
     });
 
-    let (weak, s) = (ui.as_weak(), st);
+    let (weak, s) = (ui.as_weak(), st.clone());
     ui.on_pick_button(move |row, choice| {
         let Some(ui) = weak.upgrade() else { return };
         let mut st = s.borrow_mut();
@@ -1578,6 +1609,8 @@ pub fn init(ui: &AppWindow) {
         drop(st);
         ui.invoke_apply_section("buttons".into());
     });
+
+    watch_controller(ui, st)
 }
 
 /// `open-bitdo FILE` opens a saved profile straight away.
