@@ -680,7 +680,7 @@ fn write_job(job: Job, wanted: ConfigImage) -> Written {
                 after: before,
             };
         }
-        Err(e) if e.to_string().contains("is empty") => {
+        Err(e) if e.to_string().contains("está vazio") => {
             return fail("Esse perfil está vazio no controle: nada foi gravado.".into());
         }
         Err(e) => return fail(format!("Não foi possível gravar: {e}")),
@@ -1252,17 +1252,20 @@ fn show_slot(ui: &AppWindow, st: &State) {
     ui.set_slot_used(img.slot_in_use(st.slot));
     // Copy from the profile in use, or else from the first one there is.
     let current = usize::from(img.current_slot()).min(SLOTS - 1);
-    let source = if img.slot_in_use(current) {
-        current
-    } else {
-        (0..SLOTS).find(|&i| img.slot_in_use(i)).unwrap_or(0)
-    };
-    ui.set_copy_source(source as i32);
+    ui.set_copy_source(copy_source(img, current).map_or(-1, |i| i as i32));
     show_lights(ui, st);
     if let Some(img) = &st.image {
         show_motion(ui, img, st.slot);
     }
     show_link(ui, st);
+}
+
+/// The profile a new one can be copied from: the one in use, or else the
+/// first there is. None when the controller has no profile at all.
+fn copy_source(img: &ConfigImage, current: usize) -> Option<usize> {
+    std::iter::once(current)
+        .chain(0..SLOTS)
+        .find(|&i| img.slot_in_use(i))
 }
 
 fn status(ui: &AppWindow, text: impl Into<SharedString>, error: bool) {
@@ -1338,9 +1341,6 @@ fn read_from_controller() -> Result<PathBuf, String> {
     let mut manager = o8_service::Manager::new().map_err(|e| e.to_string())?;
     let image = manager.read_config().map_err(|e| match e {
         Error::Disconnected => "Nenhum controle 8BitDo encontrado.".to_string(),
-        Error::Protocol(m) if m.contains("D-input") => {
-            "Controle no modo D-input: para configurar, ligue-o só com o botão Home.".to_string()
-        }
         Error::Timeout => {
             "O controle não respondeu à leitura. Use o cabo ou o receptor 2.4G, com o controle ligado, e tente de novo.".to_string()
         }
@@ -1678,6 +1678,17 @@ mod tests {
         assert_eq!(effective_keys(&again, 0)[0], button::Y);
         assert!(load(&dir.join("missing")).is_err());
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn an_empty_controller_offers_nothing_to_copy() {
+        let mut img = blank();
+        for slot in 0..SLOTS {
+            img.set_slot_flag(slot, 0);
+        }
+        assert_eq!(copy_source(&img, 0), None);
+        img.set_slot_flag(2, FLAG_ENABLED);
+        assert_eq!(copy_source(&img, 0), Some(2));
     }
 
     #[test]

@@ -286,6 +286,10 @@ pub struct WriteReport {
     pub after: Option<ConfigImage>,
 }
 
+/// Light mode values that turn the stick rings off.
+pub const THEME_OFF: u8 = 5;
+pub const THEME_OFF_SPECIAL: u8 = 6;
+
 /// A configuration session on one HID interface.
 pub struct Session<'t> {
     transport: &'t mut dyn Transport,
@@ -607,6 +611,26 @@ impl<'t> Session<'t> {
         reply.map(|_| ()).ok_or(Error::Timeout)
     }
 
+    /// Selects the light mode and reads it back. Off is [`THEME_OFF`], except
+    /// on the special editions that only take [`THEME_OFF_SPECIAL`]: the
+    /// official app picks by the controller's colour, here the one that
+    /// sticks wins.
+    pub fn set_theme(&mut self, mode: u8) -> Result<()> {
+        self.write_theme(mode)?;
+        let mut now = self.read_theme()?;
+        if mode == THEME_OFF && now != THEME_OFF && now != THEME_OFF_SPECIAL {
+            self.write_theme(THEME_OFF_SPECIAL)?;
+            now = self.read_theme()?;
+        }
+        if now == mode || (mode == THEME_OFF && now == THEME_OFF_SPECIAL) {
+            Ok(())
+        } else {
+            Err(Error::Protocol(format!(
+                "o modo de luz ficou {now} depois de gravar {mode}"
+            )))
+        }
+    }
+
     /// Commits the image (`cmd::SAVE` with [`SAVE_ARG`]) and waits for the
     /// acknowledgement.
     pub fn save(&mut self) -> Result<()> {
@@ -698,7 +722,7 @@ impl<'t> Session<'t> {
                 if matches(&self.read_image()?, edited) {
                     return Ok(());
                 }
-                "the controller reads back different".to_owned()
+                "a releitura veio diferente".to_owned()
             }
         };
         // Last written first, so that a slot marker goes back before its data.
@@ -706,9 +730,9 @@ impl<'t> Session<'t> {
         Err(Error::Protocol(format!(
             "{failure}; {}",
             if restored {
-                "the old values were put back"
+                "os valores antigos foram restaurados"
             } else {
-                "restoring could not be confirmed"
+                "não deu para confirmar a restauração"
             }
         )))
     }
@@ -750,6 +774,8 @@ mod tests {
         /// Number of upcoming WRITE commands whose first byte is stored flipped.
         corrupt: usize,
         theme: u8,
+        /// A mode this pad ignores, keeping the one it had.
+        refused_theme: Option<u8>,
         /// The macro memory of one profile, and the argument it was used with.
         macros: Vec<u8>,
         macro_arg: Option<u16>,
@@ -770,6 +796,7 @@ mod tests {
                 reports_on: None,
                 corrupt: 0,
                 theme: 2,
+                refused_theme: None,
                 macros: vec![0x5a; AREA_LEN * PER_PROFILE],
                 macro_arg: None,
             }
@@ -839,7 +866,9 @@ mod tests {
                     self.reply(cmd::THEME_READ, &[theme], 1);
                 }
                 cmd::THEME_WRITE => {
-                    self.theme = h.argument as u8;
+                    if self.refused_theme != Some(h.argument as u8) {
+                        self.theme = h.argument as u8;
+                    }
                     self.reply(cmd::THEME_WRITE, &[], 0);
                 }
                 cmd::VERSION => self.reply(cmd::VERSION, &[0xd0, 0x6e, 0, 0, 0, 1], 6),
@@ -1126,6 +1155,17 @@ mod tests {
         assert_eq!(session.read_theme().unwrap(), 4);
         assert_eq!(pad.image, before);
         assert_eq!(pad.reports_on, Some(true));
+    }
+
+    #[test]
+    fn off_falls_back_to_the_value_of_the_special_editions() {
+        let mut pad = FakePad::new();
+        pad.refused_theme = Some(THEME_OFF);
+        let mut session = Session::with_timing(&mut pad, Framing::Direct, fast());
+        session.set_theme(THEME_OFF).unwrap();
+        assert_eq!(session.read_theme().unwrap(), THEME_OFF_SPECIAL);
+        session.set_theme(4).unwrap();
+        assert_eq!(session.read_theme().unwrap(), 4);
     }
 
     #[test]

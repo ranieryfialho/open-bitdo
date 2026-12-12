@@ -382,13 +382,15 @@ impl Manager {
         backup: &Path,
     ) -> Result<()> {
         if usize::from(slot) >= u2_image::SLOTS || index >= macros::PER_PROFILE {
-            return Err(Error::Protocol(format!(
-                "there is no macro {index} in slot {slot}"
+            return Err(Error::Refused(format!(
+                "não existe a macro {} no perfil {}",
+                index + 1,
+                usize::from(slot) + 1
             )));
         }
         if data.len() > macros::MAX_STEPS * macros::STEP_LEN {
-            return Err(Error::Protocol(format!(
-                "a macro holds at most {} steps",
+            return Err(Error::Refused(format!(
+                "uma macro tem no máximo {} passos",
                 macros::MAX_STEPS
             )));
         }
@@ -415,7 +417,7 @@ impl Manager {
             };
             let failure = match put(data) {
                 Ok(true) => return Ok(()),
-                Ok(false) => "the macro reads back different".to_owned(),
+                Ok(false) => "a releitura da macro veio diferente".to_owned(),
                 Err(e) => e.to_string(),
             };
             let used = before.iter().rposition(|&b| b != 0xff).map_or(0, |i| i + 1);
@@ -423,9 +425,9 @@ impl Manager {
             Err(Error::Protocol(format!(
                 "{failure}; {}",
                 if restored {
-                    "the old content was put back".to_owned()
+                    "o conteúdo antigo foi restaurado".to_owned()
                 } else {
-                    format!("restore it from {}", backup.display())
+                    format!("restaure a partir de {}", backup.display())
                 }
             )))
         })
@@ -434,7 +436,7 @@ impl Manager {
     /// The four macros of a profile, read from the controller.
     pub fn read_macros(&mut self, slot: usize) -> Result<[Option<Macro>; macros::PER_PROFILE]> {
         if slot >= u2_image::SLOTS {
-            return Err(Error::Protocol(format!("slot {slot} does not exist")));
+            return Err(Error::Refused(format!("o perfil {} não existe", slot + 1)));
         }
         self.with_session(|s| {
             let img = s.read_image()?;
@@ -474,15 +476,13 @@ impl Manager {
         if let Some(m) = new
             && (m.trigger == 0 || m.steps.is_empty() || m.steps.len() > macros::MAX_STEPS)
         {
-            return Err(Error::Protocol(
-                "a macro needs a trigger button and 1 to 200 steps".into(),
+            return Err(Error::Refused(
+                "a macro precisa de um botão que a dispare e de 1 a 200 passos".into(),
             ));
         }
         let img = self.read_config()?;
         if slot >= u2_image::SLOTS || !img.slot_in_use(slot) {
-            return Err(Error::Protocol(format!(
-                "slot {slot} is empty; there is no profile to change"
-            )));
+            return Err(Error::Refused(format!("o perfil {} está vazio", slot + 1)));
         }
         let mode = img.gamepad_mode() as u8;
         let mut record = u2_image::MacroRecord::empty(mode);
@@ -518,7 +518,7 @@ impl Manager {
             && !matches!(report.verdict, Verdict::Verified { .. })
         {
             return Err(Error::Protocol(format!(
-                "the macro record did not verify; image saved in {}",
+                "a gravação da macro não conferiu; cópia em {}",
                 record_backup.display()
             )));
         }
@@ -543,12 +543,15 @@ impl Manager {
         };
         self.change_slot(slot, backup_dir, |before, edited| {
             if before.slot_in_use(slot) {
-                return Err(format!("slot {slot} already has a profile"));
+                return Err(format!("o perfil {} já existe", slot + 1));
             }
             if let Some(source) = copy_from
                 && !before.slot_in_use(source)
             {
-                return Err(format!("slot {source} is empty; nothing to copy"));
+                return Err(format!(
+                    "o perfil {} está vazio: não há o que copiar",
+                    source + 1
+                ));
             }
             edited.create_profile(slot, name, copy_from);
             // The marker last: a failure on the way leaves the slot empty.
@@ -571,10 +574,10 @@ impl Manager {
     pub fn delete_profile(&mut self, slot: usize, backup_dir: &Path) -> Result<ConfigImage> {
         self.change_slot(slot, backup_dir, |before, edited| {
             if !before.slot_in_use(slot) {
-                return Err(format!("slot {slot} is already empty"));
+                return Err(format!("o perfil {} já está vazio", slot + 1));
             }
             if usize::from(before.current_slot()) == slot {
-                return Err(format!("slot {slot} is the one in use"));
+                return Err(format!("o perfil {} está em uso no controle", slot + 1));
             }
             edited.delete_profile(slot);
             // The marker first: from then on the slot is empty.
@@ -598,12 +601,12 @@ impl Manager {
         ) -> std::result::Result<Vec<std::ops::Range<usize>>, String>,
     ) -> Result<()> {
         if slot >= u2_image::SLOTS {
-            return Err(Error::Protocol(format!("slot {slot} does not exist")));
+            return Err(Error::Refused(format!("o perfil {} não existe", slot + 1)));
         }
         self.with_session(|session| {
             let before = session.read_image()?;
             let mut edited = before.clone();
-            let ranges = edit(&before, &mut edited).map_err(Error::Protocol)?;
+            let ranges = edit(&before, &mut edited).map_err(Error::Refused)?;
             std::fs::create_dir_all(backup_dir)?;
             let stamp = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -626,18 +629,7 @@ impl Manager {
 
     /// Changes the light mode, reading it back to check.
     pub fn write_theme(&mut self, mode: LightMode) -> Result<()> {
-        self.with_session(|s| {
-            s.write_theme(mode as u8)?;
-            let now = s.read_theme()?;
-            if now == mode as u8 {
-                Ok(())
-            } else {
-                Err(Error::Protocol(format!(
-                    "light mode is {now} after writing {}",
-                    mode as u8
-                )))
-            }
-        })
+        self.with_session(|s| s.set_theme(mode as u8))
     }
 
     /// Copies one section record of `slot` from `source` to the controller
@@ -676,14 +668,12 @@ impl Manager {
         confirm: impl FnOnce(&ConfigImage, &ConfigImage) -> bool,
     ) -> Result<Option<WriteReport>> {
         if slot >= u2_image::SLOTS {
-            return Err(Error::Protocol(format!("slot {slot} does not exist")));
+            return Err(Error::Refused(format!("o perfil {} não existe", slot + 1)));
         }
         self.with_session(|session| {
             let before = session.read_image()?;
             if needs_profile && !before.slot_in_use(slot) {
-                return Err(Error::Protocol(format!(
-                    "slot {slot} is empty; there is no profile to change"
-                )));
+                return Err(Error::Refused(format!("o perfil {} está vazio", slot + 1)));
             }
             let mut edited = before.clone();
             edit(&before, &mut edited);

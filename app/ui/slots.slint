@@ -6,7 +6,7 @@ export component EmptySlotPage inherits VerticalLayout {
     in property <int> number;
     // Writing needs the controller.
     in property <bool> linked;
-    // Number of the profile that can be copied.
+    // Number of the profile that can be copied; 0 when there is none.
     in property <int> source;
     in property <string> status;
     in property <bool> error;
@@ -21,10 +21,11 @@ export component EmptySlotPage inherits VerticalLayout {
         HorizontalLayout {
             spacing: 10px;
             alignment: start;
-            PrimaryButton { text: @tr("Copiar do perfil {}", root.source); enabled: root.linked; clicked => { root.create(field.text, true); } }
-            GhostButton { text: @tr("Criar com o padrão"); width: 190px; clicked => { if root.linked { root.create(field.text, false); } } }
+            if root.source > 0: PrimaryButton { text: @tr("Copiar do perfil {}", root.source); enabled: root.linked; clicked => { root.create(field.text, true); } }
+            if root.source > 0: GhostButton { text: @tr("Criar com o padrão"); width: 190px; clicked => { if root.linked { root.create(field.text, false); } } }
+            if root.source == 0: PrimaryButton { text: @tr("Criar com o padrão"); enabled: root.linked; clicked => { root.create(field.text, false); } }
         }
-        Text { text: @tr("Copiar leva o mapeamento, os ajustes, as luzes, o movimento e as macros."); color: Theme.dim; font-size: 12px; }
+        if root.source > 0: Text { text: @tr("Copiar leva o mapeamento, os ajustes, as luzes, o movimento e as macros."); color: Theme.dim; font-size: 12px; }
     }
     if !linked: Text { text: @tr("Conecte o controle para criar um perfil."); color: Theme.warn; }
     if status != "": Text { text: root.status; color: root.error ? Theme.danger : Theme.dim; font-size: 12px; wrap: word-wrap; }

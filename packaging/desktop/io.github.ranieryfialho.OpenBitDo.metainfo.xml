@@ -24,6 +24,9 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="1.0.1" date="2026-12-12">
+      <description><p>Turning the lights off on special editions, profile creation on a controller with no profile, and error messages in Portuguese.</p></description>
+    </release>
     <release version="1.0.0" date="2026-12-12">
       <description><p>First release: Ultimate 2 over cable, 2.4G receiver and Bluetooth.</p></description>
     </release>

@@ -529,3 +529,10 @@ about 120 per second; battery in byte 14) and the same rumble output report 5.
 Rumble was verified by the shake it caused on the controller's own motion
 sensor. There is no vendor configuration collection, and no configuration
 command is ever sent there.
+
+## Light mode "off"
+
+`LedView.Close_ModeDown` writes theme 6 when the controller colour is 2 (a
+special edition, "MM"), and 5 otherwise (**Derived**). A user's controller
+read back 2 after 5 was written, which fits. The app writes 5 and, if it does
+not stick, 6. Value 6 has not been tried on such a controller by us.

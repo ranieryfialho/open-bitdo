@@ -25,7 +25,7 @@ pub fn install_udev_rule() -> Result<(), String> {
     let mut child = cmd
         .stdin(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("could not start pkexec: {e}"))?;
+        .map_err(|e| format!("não foi possível abrir o pkexec: {e}"))?;
     child
         .stdin
         .take()
@@ -36,7 +36,7 @@ pub fn install_udev_rule() -> Result<(), String> {
     match status.code() {
         Some(0) => Ok(()),
         // pkexec: 126 = dismissed by the user, 127 = not authorized.
-        Some(126) | Some(127) => Err("Access setup was cancelled.".into()),
-        _ => Err(format!("Access setup failed ({status}).")),
+        Some(126) | Some(127) => Err("A configuração de acesso foi cancelada.".into()),
+        _ => Err(format!("A configuração de acesso falhou ({status}).")),
     }
 }
