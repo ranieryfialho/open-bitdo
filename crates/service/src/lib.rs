@@ -130,7 +130,14 @@ impl Manager {
     /// Connected controllers with their current battery state.
     pub fn controllers(&mut self) -> Result<Vec<ControllerSnapshot>> {
         let mut groups: BTreeMap<String, Vec<DeviceInfo>> = BTreeMap::new();
-        for dev in self.hid.list()? {
+        let mut devices = self.hid.list()?;
+        // With the controller on the cable, its receiver stays listed as
+        // 0x6013 (no controller on it): it is not a second controller.
+        let wired = devices
+            .iter()
+            .any(|d| d.model == Model::Ultimate2 && d.product_id != 0x6013);
+        devices.retain(|d| !(wired && d.product_id == 0x6013));
+        for dev in devices {
             let key = format!("{:?}", dev.physical_key());
             groups.entry(key).or_default().push(dev);
         }
@@ -700,9 +707,38 @@ impl Manager {
         })
     }
 
+    /// The Ultimate 2 tells its battery in the version reply on the
+    /// configuration channel, or, in D-input mode, in every input report.
+    fn ultimate2_battery(&self, dev: &DeviceInfo) -> Option<BatteryStatus> {
+        use o8_core::Transport;
+        use o8_protocol::ultimate2::config::{Framing, Session};
+        let mut transport = self.hid.open(dev).ok()?;
+        let byte = if dev.usage_page >= 0xff00 {
+            Session::new(&mut transport, Framing::for_pid(dev.product_id))
+                .battery_byte()
+                .ok()?
+        } else if dev.product_id == 0x6012 {
+            let mut report = [0u8; 64];
+            let n = transport.read_timeout(&mut report, 200).ok()?;
+            (n > 14 && report[0] == 1).then(|| report[14])?
+        } else {
+            return None;
+        };
+        // A zero would mean an empty battery on a controller that answers.
+        (byte != 0).then(|| BatteryStatus::from_byte(byte))
+    }
+
     /// Vendor protocol first (most precise), then the kernel's view.
     fn battery(&self, interfaces: &[DeviceInfo]) -> BatteryReport {
         let primary = &interfaces[0];
+        if primary.model == Model::Ultimate2
+            && let Some(status) = interfaces.iter().find_map(|d| self.ultimate2_battery(d))
+        {
+            return BatteryReport::Known {
+                status,
+                source: BatterySource::Controller,
+            };
+        }
         let mut reason = match o8_protocol::for_model(primary.model) {
             Some(proto) => match self
                 .hid

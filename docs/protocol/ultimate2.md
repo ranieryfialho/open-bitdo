@@ -509,3 +509,14 @@ records of the slot and the marker last; it deletes by writing the marker and
 the name, leaving the records. **Confirmed** (receiver): both written and read
 back, the other slots unchanged. The owner switched to a created profile
 with the controller's own button and it worked.
+
+### Battery on the configuration channel (2026-12-12)
+
+The official app's firmware version query (header command 0x121, length 6, no
+payload) answers six bytes on the receiver: `50 6e 00 00 00 01`. The app reads
+version (bytes 1..2), beta (3) and colour (5) only. **Confirmed:** byte 0 is
+the battery percent: it read 80 on the receiver and, once on the cable, rose
+93, 94, 96, 97, 98 while charging. Bit 7 was **not** set while charging, so
+this channel does not tell the charging state (the D-input report does).
+The 0x06 command of
+`_GetBattery` (above) stays unanswered.

@@ -107,7 +107,8 @@ fn fallback_to_software_renderer(err: slint::PlatformError) -> ! {
 /// Scans controllers off the UI thread, then updates the window.
 fn refresh(weak: slint::Weak<AppWindow>) {
     let Some(ui) = weak.upgrade() else { return };
-    if ui.get_busy() {
+    // Not in the middle of a read or a write of the controller.
+    if ui.get_busy() || ui.get_writing() {
         return;
     }
     ui.set_busy(true);
@@ -145,12 +146,12 @@ fn to_row(c: &ControllerSnapshot) -> ControllerRow {
             row.charging = status.state == ChargeState::Charging;
             row.low = status.is_low();
             match source {
-                BatterySource::Controller => "Battery reported by the controller".into(),
-                BatterySource::Kernel => "Battery reported by the Linux kernel".into(),
+                BatterySource::Controller => "Bateria informada pelo controle".into(),
+                BatterySource::Kernel => "Bateria informada pelo Linux".into(),
             }
         }
-        BatteryReport::NoPermission { .. } => "No access to the device yet".into(),
-        BatteryReport::Unavailable { reason } => format!("Battery unavailable: {reason}").into(),
+        BatteryReport::NoPermission { .. } => "Ainda sem acesso ao controle".into(),
+        BatteryReport::Unavailable { reason } => format!("Bateria indisponível: {reason}").into(),
     };
     row
 }

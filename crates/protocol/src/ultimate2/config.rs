@@ -67,6 +67,9 @@ pub mod cmd {
     pub const SAVE: u16 = 6;
     /// Input reports off (argument 0) or back on (argument 1). Not acknowledged.
     pub const REPORTS: u16 = 7;
+    /// Firmware version query; six bytes back, of which the first is the
+    /// battery (the official app ignores it).
+    pub const VERSION: u16 = 0x121;
     /// Set the light mode ("theme"); the argument is the mode.
     pub const THEME_WRITE: u16 = 0x40;
     /// Read the light mode; the reply's first data byte is the mode.
@@ -396,6 +399,30 @@ impl<'t> Session<'t> {
             }
         }
         Ok(image)
+    }
+
+    /// The battery byte, from the answer to the firmware version query.
+    /// Read-only; see [`o8_core::BatteryStatus::from_byte`].
+    pub fn battery_byte(&mut self) -> Result<u8> {
+        const LENGTH: u16 = 6;
+        let header = Header {
+            command: cmd::VERSION,
+            argument: 0,
+            length: LENGTH,
+            crc: 0,
+            total: 0,
+            offset: 0,
+        };
+        let request = frame(self.framing, &header, &[]);
+        for _ in 0..5 {
+            self.send(&request)?;
+            if let Some((_, data)) = self.await_reply(cmd::VERSION)?
+                && data.len() >= usize::from(LENGTH)
+            {
+                return Ok(data[0]);
+            }
+        }
+        Err(Error::Timeout)
     }
 
     /// Writes `range` of `image` and commits it. The full range is what
@@ -772,7 +799,7 @@ mod tests {
             self.writes.push(report.to_vec());
             let h = Header::decode(&report[2..18]);
             // The erase length is a count of bytes to erase, not a payload.
-            let carried = if h.command == cmd::MACRO_ERASE {
+            let carried = if matches!(h.command, cmd::MACRO_ERASE | cmd::VERSION) {
                 0
             } else {
                 usize::from(h.length)
@@ -815,6 +842,7 @@ mod tests {
                     self.theme = h.argument as u8;
                     self.reply(cmd::THEME_WRITE, &[], 0);
                 }
+                cmd::VERSION => self.reply(cmd::VERSION, &[0xd0, 0x6e, 0, 0, 0, 1], 6),
                 cmd::MACRO_READ => {
                     self.macro_arg = Some(h.argument);
                     let n = usize::from(h.length);
@@ -1138,5 +1166,15 @@ mod tests {
         let mut s = Session::with_timing(&mut pad, Framing::Direct, fast());
         assert!(s.write_verified(&before, &edited, &ranges).is_err());
         assert_eq!(pad.image, *before.as_bytes());
+    }
+
+    #[test]
+    fn battery_comes_from_the_version_reply() {
+        let mut pad = FakePad::new();
+        let mut s = Session::with_timing(&mut pad, Framing::Direct, fast());
+        let status = o8_core::BatteryStatus::from_byte(s.battery_byte().unwrap());
+        assert_eq!(status.percent, Some(80));
+        assert_eq!(status.state, o8_core::ChargeState::Charging);
+        assert_eq!(&pad.writes[0][1..10], &[4, 0x21, 1, 0, 0, 6, 0, 0, 0]);
     }
 }

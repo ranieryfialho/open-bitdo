@@ -156,6 +156,7 @@ por USB, ou outro PC com Windows.
     abrem janelas do sistema) e lembrar a escolha de corpo claro/grafite entre usos.
 - [x] 2026-12-12: **Macros** (tela própria: gravar do controle ou montar toques, tempos, botão que dispara, repetição; lê, grava e apaga no controle). Testado pela interface com eventos sintéticos e releitura. Macro **rodando no controle: confirmado** pelo dono. Falta conferir o que "Sem parar", "Vezes" e o intervalo fazem. Não há reordenar passos nem salvar macros em arquivo.
 - [x] 2026-12-12: **Criar e apagar perfis** nos espaços 2 e 3 (copiar um existente, com macros, ou com o padrão). Testado pela interface e relido. Troca de perfil pelo controle **confirmada** pelo dono.
+- [x] 2026-12-12: **Bateria** na tela (byte 0 da resposta de versão; no D-input, byte 14 do relatório). Confirmada subindo no cabo (80 → 98). No modo normal não se sabe se está carregando.
 - [ ] **Temas**: ainda não foram analisados. Funções do app oficial:
   `ReadMacro`, `WriteMacro`, `EraseMacro`, `writeUltimate2MacroName`, `readUltimate2theme`
   e `writeUltimate2theme` (tabela "Configuration functions" no documento).
