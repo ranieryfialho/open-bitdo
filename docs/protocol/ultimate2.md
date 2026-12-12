@@ -404,3 +404,32 @@ the rumble sent by the computer weaker.
 **Confirmed**: 32 bytes per slot at 0x014, UTF-16 big-endian, NUL terminated
 and padded. The app writes up to 15 units. Writing "Ação FPS" to slot 0 changed
 only those bytes and it read back the same.
+
+### Lights (2026-12-12)
+
+The active mode is **not** in the configuration image.
+
+- **Confirmed** (read back over the receiver): bare command `0x41` (argument 0)
+  replies with the mode in data[0]; command `0x40` with the mode as argument
+  sets it. Both use the `Direct` framing with the CRC of an empty payload.
+- Modes (Derived, `LedView` handlers): 2 dynamic, 3 hotwheel, 4 custom, 5 off
+  (6 on controller colour 2). 2, 3, 4 and 5 were written and read back.
+- Colours are `0x00RRGGBB` (Derived). Hotwheel speed 1..15 (Derived,
+  `ControllerSpeed`). `single.colors[0..12]` is the left ring, `[12..24]` the
+  right one (Derived, `left*_Down`/`right*_Down`). What the LEDs actually show,
+  and the physical order around each ring, were not checked.
+- **Two colours** on dynamic and hotwheel (Derived, `LedView::writecolor`
+  `modedy`/`modehot`): `color` is the official app's "Tracing RGB" (响应颜色,
+  response colour), `bg_color` its "Background RGB". Black is off, so a black
+  background lights up only in response and a black response colour goes dark
+  on it. Both written and read back on the controller; what the firmware counts
+  as input (buttons, sticks) was not observed.
+- **No brightness field** in the Ultimate 2 light records. The official colour
+  picker's lower slider (`ColorInformation::RenderBrush`, `opacity`) scales R,
+  G and B before storing, and `SetColor` recovers it as `max(R,G,B)/255`
+  (Derived). The app's "Intensidade" slider does the same.
+- **Star button** on the controller (2026-12-12): the theme read back 3 and then
+  4 as the owner stepped through the effects; on 4 they saw the stored custom
+  colours, static. So the manual's "Rainbow Ring" is most likely the custom
+  mode (the factory colours are mixed), and no other animation than the
+  hotwheel is known. A rainbow preset was proposed and declined.

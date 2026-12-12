@@ -1,0 +1,164 @@
+import { Theme } from "theme.slint";
+import { GhostButton, Slider, TextField, Card } from "widgets.slint";
+
+component Choice inherits Rectangle {
+    in property <string> text;
+    in property <bool> on;
+    callback clicked();
+    height: 40px;
+    min-width: 130px;
+    border-radius: 10px;
+    background: on ? Theme.accent.with-alpha(0.22) : ta.has-hover ? Theme.surface-3 : Theme.surface-2;
+    border-width: 1px;
+    border-color: on ? Theme.accent : Theme.border;
+    Text { text: root.text; color: root.on ? Theme.text : Theme.dim; font-size: 13px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component Swatch inherits Rectangle {
+    in property <color> ink;
+    callback clicked();
+    width: 34px;
+    height: 34px;
+    border-radius: 17px;
+    background: ink;
+    border-width: ta.has-hover ? 2px : 1px;
+    border-color: ta.has-hover ? white : Theme.border;
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+// One stick ring: 12 LEDs, `first` is the index of the first one.
+component Ring inherits Rectangle {
+    in property <string> name;
+    in property <int> first;
+    in property <[color]> colors;
+    in property <[bool]> selected;
+    callback toggle(int);
+    width: 200px;
+    height: 216px;
+    Rectangle { x: 40px; y: 40px; width: 120px; height: 120px; border-radius: 60px; background: Theme.surface-2; border-width: 1px; border-color: Theme.border; }
+    Text { x: 40px; y: 40px; width: 120px; height: 120px; text: root.name; color: Theme.dim; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+    for i in 12: Rectangle {
+        property <int> led: root.first + i;
+        x: 100px + 80px * cos(i * 30deg - 90deg) - self.width / 2;
+        y: 100px + 80px * sin(i * 30deg - 90deg) - self.height / 2;
+        width: 28px;
+        height: 28px;
+        border-radius: 14px;
+        background: root.colors[led];
+        border-width: root.selected[led] ? 3px : 1px;
+        border-color: root.selected[led] ? white : Theme.border;
+        TouchArea { mouse-cursor: pointer; clicked => { root.toggle(parent.led); } }
+    }
+}
+
+export component LightsPage inherits VerticalLayout {
+    // 0 unknown, 2 dynamic, 3 hotwheel, 4 custom, 5 or 6 off.
+    in property <int> mode;
+    // Response colour and colour at rest (dynamic and hotwheel).
+    in property <color> ink;
+    in property <color> bg;
+    in-out property <int> target;
+    callback press-style(bool);
+    in-out property <int> level;
+    callback level-commit(int);
+    callback target-changed();
+    in property <int> speed;
+    in property <[color]> leds;
+    in property <[bool]> selected;
+    callback set-mode(int);
+    callback pick(color);
+    callback hex(string);
+    callback speed-edited(int);
+    callback speed-commit();
+    callback toggle-led(int);
+    // 0 left ring, 1 right ring, 2 clear.
+    callback select-group(int);
+    spacing: 16px;
+    alignment: start;
+    // Opening on a colour that is off would hide what can be adjusted.
+    init => {
+        if (root.mode == 2 && root.ink == #000000 && root.bg != #000000) {
+            root.target = 1;
+            root.target-changed();
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 10px;
+        alignment: start;
+        Choice { text: @tr("Desligado"); on: mode >= 5; clicked => { root.set-mode(5); } }
+        Choice { text: @tr("Dinâmico"); on: mode == 2; clicked => { root.set-mode(2); } }
+        Choice { text: @tr("Hotwheel"); on: mode == 3; clicked => { root.set-mode(3); } }
+        Choice { text: @tr("Personalizado"); on: mode == 4; clicked => { root.set-mode(4); } }
+    }
+    if mode == 0: Text { text: @tr("Conecte o controle para ver e mudar o modo de luz."); color: Theme.dim; }
+    if mode >= 5: Text { text: @tr("As luzes dos analógicos estão desligadas."); color: Theme.dim; }
+
+    if mode == 2 || mode == 3 || mode == 4: Card {
+        title: mode == 4 ? @tr("Cor de cada LED") : @tr("Cor");
+        if mode == 2: HorizontalLayout {
+            spacing: 10px;
+            alignment: center;
+            Choice { text: @tr("Acender ao apertar"); min-width: 200px; on: root.bg == #000000 && root.ink != #000000; clicked => { root.press-style(true); } }
+            Choice { text: @tr("Apagar ao apertar"); min-width: 200px; on: root.ink == #000000 && root.bg != #000000; clicked => { root.press-style(false); } }
+        }
+        if mode == 2 || mode == 3: HorizontalLayout {
+            spacing: 24px;
+            alignment: center;
+            for name[i] in [mode == 2 ? @tr("Cor ao apertar") : @tr("Cor do anel"), @tr("Cor de fundo")]: Rectangle {
+                width: 190px;
+                height: 46px;
+                border-radius: 10px;
+                background: root.target == i ? Theme.accent.with-alpha(0.22) : area.has-hover ? Theme.surface-3 : Theme.surface-2;
+                border-width: 1px;
+                border-color: root.target == i ? Theme.accent : Theme.border;
+                Rectangle { x: 10px; y: 8px; width: 30px; height: 30px; border-radius: 8px; background: i == 0 ? root.ink : root.bg; border-width: 1px; border-color: white; }
+                Text { x: 52px; width: parent.width - 62px; height: parent.height; text: name; color: root.target == i ? Theme.text : Theme.dim; font-size: 13px; vertical-alignment: center; }
+                area := TouchArea { mouse-cursor: pointer; clicked => { root.target = i; root.target-changed(); } }
+            }
+        }
+        if mode == 2 || mode == 3: Text { text: @tr("Escolha qual das duas mudar e clique numa cor. Preto é apagado."); color: Theme.dim; font-size: 12px; horizontal-alignment: center; }
+        if mode == 4: HorizontalLayout {
+            spacing: 40px;
+            alignment: center;
+            Ring { name: @tr("Esquerdo"); first: 0; colors: root.leds; selected: root.selected; toggle(i) => { root.toggle-led(i); } }
+            Ring { name: @tr("Direito"); first: 12; colors: root.leds; selected: root.selected; toggle(i) => { root.toggle-led(i); } }
+        }
+        if mode == 4: HorizontalLayout {
+            spacing: 10px;
+            alignment: center;
+            GhostButton { text: @tr("Selecionar esquerdo"); width: 180px; clicked => { root.select-group(0); } }
+            GhostButton { text: @tr("Selecionar direito"); width: 180px; clicked => { root.select-group(1); } }
+            GhostButton { text: @tr("Limpar seleção"); width: 160px; clicked => { root.select-group(2); } }
+        }
+        if mode == 4: Text { text: @tr("Clique nos LEDs para escolher quais mudam. Sem seleção, a cor vale para todos."); color: Theme.dim; font-size: 12px; horizontal-alignment: center; }
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: center;
+            for c in [#ff0000, #ff7a00, #ffd400, #00ff00, #00ffc8, #00a2ff, #0000ff, #8a2bff, #ff00aa, #ffffff, #000000]: Swatch { ink: c; clicked => { root.pick(c); } }
+            Rectangle { width: 14px; }
+            TextField { width: 130px; placeholder: @tr("#RRGGBB"); accepted(t) => { root.hex(t); } }
+        }
+    }
+    if mode == 2 || mode == 3 || mode == 4: Card {
+        title: level == 0 ? @tr("Intensidade: apagada (deslize para acender em branco)") : @tr("Intensidade: {}%", level);
+        subtitle: mode == 4 ? @tr("Dos LEDs selecionados, ou de todos") : root.target == 1 ? @tr("Da cor de fundo") : mode == 2 ? @tr("Da cor ao apertar") : @tr("Da cor do anel");
+        // 5 % at least: below that the hue is lost. Black turns it off.
+        Slider {
+            value: max(0, root.level - 5);
+            maximum: 95;
+            edited(v) => { root.level = Math.round(v) + 5; }
+            released => { root.level-commit(root.level); }
+        }
+    }
+    if mode == 3: Card {
+        title: @tr("Velocidade: {}", speed);
+        Slider {
+            value: root.speed - 1;
+            maximum: 14;
+            edited(v) => { root.speed-edited(Math.round(v) + 1); }
+            released => { root.speed-commit(); }
+        }
+    }
+}

@@ -48,6 +48,8 @@ enum Command {
 enum Probe {
     /// Send the Ultimate 2 battery query and print the raw reply bytes.
     Battery,
+    /// Read which light mode the controller is in.
+    Theme,
     /// Read the Ultimate 2 configuration (profiles) and print it.
     Config {
         /// Also save the raw 1592-byte image to this file.
@@ -255,6 +257,7 @@ fn main() -> Result<()> {
                 },
             }
         }
+        Command::Probe { what: Probe::Theme } => println!("light mode: {}", manager.read_theme()?),
         Command::Probe {
             what: Probe::Config { save },
         } => {

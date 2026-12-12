@@ -10,7 +10,7 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 use o8_service::u2_image::{self, ButtonMap, FLAG_ENABLED, Range8, RangePair, Rumble, button};
-use o8_service::{ConfigImage, RangeChange, RangeSection, Verdict, u2_image::SLOTS};
+use o8_service::{ConfigImage, LightMode, RangeChange, RangeSection, Verdict, u2_image::SLOTS};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::live::Snapshot;
@@ -80,6 +80,8 @@ struct State {
     baseline: Option<ConfigImage>,
     /// Writes waiting for the current one (or a synchronisation) to end.
     queue: VecDeque<Job>,
+    /// LEDs picked on the custom light page.
+    leds: [bool; 24],
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,6 +100,9 @@ enum Kind {
     Buttons,
     Vibration,
     Name,
+    LightDynamic,
+    LightHotwheel,
+    LightSingle,
 }
 
 impl Kind {
@@ -107,6 +112,9 @@ impl Kind {
             "buttons" => Kind::Buttons,
             "vibration" => Kind::Vibration,
             "name" => Kind::Name,
+            "light-dynamic" => Kind::LightDynamic,
+            "light-hotwheel" => Kind::LightHotwheel,
+            "light-single" => Kind::LightSingle,
             _ => Kind::Sticks,
         }
     }
@@ -118,6 +126,9 @@ impl Kind {
             Kind::Buttons => u2_image::Section::Buttons,
             Kind::Vibration => u2_image::Section::Rumble,
             Kind::Name => u2_image::Section::Name,
+            Kind::LightDynamic => u2_image::Section::LightDynamic,
+            Kind::LightHotwheel => u2_image::Section::LightHotwheel,
+            Kind::LightSingle => u2_image::Section::LightSingle,
         }
     }
 
@@ -128,6 +139,9 @@ impl Kind {
             Kind::Buttons => "botoes",
             Kind::Vibration => "vibracao",
             Kind::Name => "nome",
+            Kind::LightDynamic => "luz-dinamica",
+            Kind::LightHotwheel => "luz-hotwheel",
+            Kind::LightSingle => "luz-personalizada",
         }
     }
 
@@ -136,6 +150,363 @@ impl Kind {
         let range = self.section().range(slot);
         to.as_bytes_mut()[range.clone()].copy_from_slice(&from.as_bytes()[range]);
     }
+}
+
+const LIGHT_KINDS: [Kind; 3] = [Kind::LightDynamic, Kind::LightHotwheel, Kind::LightSingle];
+
+/// Light colours are stored as 0x00RRGGBB.
+fn to_color(v: u32) -> slint::Color {
+    let [_, r, g, b] = v.to_be_bytes();
+    slint::Color::from_rgb_u8(r, g, b)
+}
+
+fn from_color(c: slint::Color) -> u32 {
+    u32::from_be_bytes([0, c.red(), c.green(), c.blue()])
+}
+
+fn parse_hex(text: &str) -> Option<u32> {
+    let digits = text.trim().trim_start_matches('#');
+    (digits.len() == 6 && digits.bytes().all(|b| b.is_ascii_hexdigit()))
+        .then(|| u32::from_str_radix(digits, 16).ok())
+        .flatten()
+}
+
+/// The controller has no brightness field: as in the official app, intensity
+/// is how bright the stored colour is. 100 % has a full channel, 0 % is black.
+fn light_level(color: u32) -> u32 {
+    let [_, r, g, b] = color.to_be_bytes();
+    (u32::from(r.max(g).max(b)) * 100 + 127) / 255
+}
+
+/// The same hue at another intensity. Black has no hue and stays black.
+fn with_level(color: u32, percent: u32) -> u32 {
+    let [_, r, g, b] = color.to_be_bytes();
+    let max = u32::from(r.max(g).max(b));
+    if max == 0 {
+        return color;
+    }
+    let to = percent.min(100) * 255;
+    let [r, g, b] = [r, g, b].map(|c| ((u32::from(c) * to + max * 50) / (max * 100)) as u8);
+    u32::from_be_bytes([0, r, g, b])
+}
+
+/// The colour the intensity slider speaks for: the chosen one of the two, or
+/// the first picked LED (the first LED with light when none is picked).
+fn shown_color(img: &ConfigImage, slot: usize, mode: i32, leds: &[bool; 24], rest: bool) -> u32 {
+    match mode {
+        2 => {
+            let v = img.light_dynamic(slot);
+            if rest { v.bg_color } else { v.color }
+        }
+        3 => {
+            let v = img.light_hotwheel(slot);
+            if rest { v.bg_color } else { v.color }
+        }
+        4 => {
+            let colors = img.light_single(slot).colors;
+            let picked = leds.iter().position(|&on| on);
+            match picked {
+                Some(i) => colors[i],
+                None => colors.into_iter().find(|&c| c != 0).unwrap_or(0),
+            }
+        }
+        _ => 0,
+    }
+}
+
+/// Changes the intensity and keeps the hue; returns the record to write.
+fn apply_level(
+    img: &mut ConfigImage,
+    slot: usize,
+    mode: i32,
+    leds: &[bool; 24],
+    rest: bool,
+    percent: u32,
+) -> Option<&'static str> {
+    const WHITE: u32 = 0x00ff_ffff;
+    if mode != 4 {
+        let color = match shown_color(img, slot, mode, leds, rest) {
+            0 => WHITE,
+            color => color,
+        };
+        return apply_color(img, slot, mode, leds, with_level(color, percent), rest);
+    }
+    let mut v = img.light_single(slot);
+    v.flag = FLAG_ENABLED;
+    let all = !leds.contains(&true);
+    let picked = |i: usize| all || leds[i];
+    // Turned off LEDs stay off next to lit ones; if all are off, light them.
+    let dark = v
+        .colors
+        .iter()
+        .enumerate()
+        .all(|(i, &c)| !picked(i) || c == 0);
+    for (i, c) in v.colors.iter_mut().enumerate() {
+        if picked(i) {
+            *c = with_level(if dark { WHITE } else { *c }, percent);
+        }
+    }
+    img.set_light_single(slot, v);
+    Some("light-single")
+}
+
+/// Which of the two colours to start editing: the lit one, so "go dark on
+/// press" opens on the background.
+fn focus_lit_color(ui: &AppWindow, img: &ConfigImage, slot: usize) {
+    let v = img.light_dynamic(slot);
+    if ui.get_light_mode() == 2 && (v.color != 0 || v.bg_color != 0) {
+        ui.set_light_target(i32::from(v.color == 0));
+    }
+}
+
+/// The dynamic theme has two colours: the one shown in response to input and
+/// the one at rest (the official app's "Tracing RGB" and "Background RGB").
+/// Black is off, so one of them black gives "light up" or "go dark" on press.
+/// Returns (response, rest), keeping whichever colour was in use.
+fn press_colors(color: u32, bg: u32, light_on_press: bool) -> (u32, u32) {
+    let lit = [color, bg]
+        .into_iter()
+        .find(|&c| c != 0)
+        .unwrap_or(0x00ff_ffff);
+    if light_on_press { (lit, 0) } else { (0, lit) }
+}
+
+/// Fills the lights page from the shown slot.
+fn show_lights(ui: &AppWindow, st: &State) {
+    let Some(img) = &st.image else { return };
+    let hotwheel = img.light_hotwheel(st.slot);
+    let dynamic = img.light_dynamic(st.slot);
+    let (color, bg) = if ui.get_light_mode() == 3 {
+        (hotwheel.color, hotwheel.bg_color)
+    } else {
+        (dynamic.color, dynamic.bg_color)
+    };
+    ui.set_light_color(to_color(color));
+    ui.set_light_bg(to_color(bg));
+    let shown = shown_color(
+        img,
+        st.slot,
+        ui.get_light_mode(),
+        &st.leds,
+        ui.get_light_target() == 1,
+    );
+    ui.set_light_level(light_level(shown) as i32);
+    ui.set_light_speed(i32::from(hotwheel.speed.clamp(1, 15)));
+    let leds: Vec<slint::Color> = img
+        .light_single(st.slot)
+        .colors
+        .iter()
+        .map(|&c| to_color(c))
+        .collect();
+    ui.set_light_leds(ModelRc::new(VecModel::from(leds)));
+    ui.set_light_selected(ModelRc::new(VecModel::from(st.leds.to_vec())));
+}
+
+/// Puts `color` where the current mode takes it from; returns that record.
+/// `rest` picks the background colour instead, on the modes that have one.
+fn apply_color(
+    img: &mut ConfigImage,
+    slot: usize,
+    mode: i32,
+    leds: &[bool; 24],
+    color: u32,
+    rest: bool,
+) -> Option<&'static str> {
+    match mode {
+        2 => {
+            let mut v = img.light_dynamic(slot);
+            v.flag = FLAG_ENABLED;
+            if rest {
+                v.bg_color = color;
+            } else {
+                v.color = color;
+            }
+            img.set_light_dynamic(slot, v);
+            Some("light-dynamic")
+        }
+        3 => {
+            let mut v = img.light_hotwheel(slot);
+            v.flag = FLAG_ENABLED;
+            if rest {
+                v.bg_color = color;
+            } else {
+                v.color = color;
+            }
+            img.set_light_hotwheel(slot, v);
+            Some("light-hotwheel")
+        }
+        4 => {
+            let mut v = img.light_single(slot);
+            v.flag = FLAG_ENABLED;
+            // Nothing selected: every LED.
+            let all = !leds.contains(&true);
+            for (c, &on) in v.colors.iter_mut().zip(leds) {
+                if all || on {
+                    *c = color;
+                }
+            }
+            img.set_light_single(slot, v);
+            Some("light-single")
+        }
+        _ => None,
+    }
+}
+
+fn init_lights(ui: &AppWindow, st: &Shared) {
+    let set_color = |ui: &AppWindow, s: &Shared, color: u32| {
+        let mut st = s.borrow_mut();
+        let (slot, mode, leds) = (st.slot, ui.get_light_mode(), st.leds);
+        let rest = ui.get_light_target() == 1;
+        let Some(img) = st.image.as_mut() else { return };
+        let Some(record) = apply_color(img, slot, mode, &leds, color, rest) else {
+            return;
+        };
+        ui.set_profile_dirty(true);
+        show_lights(ui, &st);
+        drop(st);
+        ui.invoke_apply_section(record.into());
+    };
+
+    let (weak, s) = (ui.as_weak(), st.clone());
+    ui.on_pick_light_color(move |c| {
+        if let Some(ui) = weak.upgrade() {
+            let level = match ui.get_light_level() {
+                0 => 100,
+                level => level.unsigned_abs(),
+            };
+            set_color(&ui, &s, with_level(from_color(c), level));
+        }
+    });
+    let (weak, s) = (ui.as_weak(), st.clone());
+    ui.on_light_hex(move |text| {
+        let Some(ui) = weak.upgrade() else { return };
+        match parse_hex(&text) {
+            Some(color) => set_color(&ui, &s, color),
+            None => status(&ui, "Use o formato #RRGGBB, por exemplo #ff7a00.", true),
+        }
+    });
+    let (weak, s) = (ui.as_weak(), st.clone());
+    ui.on_light_press_style(move |light_on_press| {
+        let Some(ui) = weak.upgrade() else { return };
+        let mut st = s.borrow_mut();
+        let slot = st.slot;
+        let Some(img) = st.image.as_mut() else { return };
+        let mut v = img.light_dynamic(slot);
+        v.flag = FLAG_ENABLED;
+        (v.color, v.bg_color) = press_colors(v.color, v.bg_color, light_on_press);
+        img.set_light_dynamic(slot, v);
+        ui.set_profile_dirty(true);
+        focus_lit_color(&ui, img, slot);
+        show_lights(&ui, &st);
+        drop(st);
+        ui.invoke_apply_section("light-dynamic".into());
+    });
+    let (weak, s) = (ui.as_weak(), st.clone());
+    ui.on_light_level_commit(move |level| {
+        let Some(ui) = weak.upgrade() else { return };
+        let mut st = s.borrow_mut();
+        let (slot, mode, leds) = (st.slot, ui.get_light_mode(), st.leds);
+        let rest = ui.get_light_target() == 1;
+        let Some(img) = st.image.as_mut() else { return };
+        let Some(record) = apply_level(img, slot, mode, &leds, rest, level.unsigned_abs()) else {
+            return;
+        };
+        ui.set_profile_dirty(true);
+        show_lights(&ui, &st);
+        drop(st);
+        ui.invoke_apply_section(record.into());
+    });
+    let (weak, s) = (ui.as_weak(), st.clone());
+    ui.on_light_target_changed(move || {
+        if let Some(ui) = weak.upgrade() {
+            show_lights(&ui, &s.borrow());
+        }
+    });
+    let (weak, s) = (ui.as_weak(), st.clone());
+    ui.on_light_speed_edited(move |speed| {
+        let Some(ui) = weak.upgrade() else { return };
+        let mut st = s.borrow_mut();
+        let slot = st.slot;
+        let Some(img) = st.image.as_mut() else { return };
+        let mut v = img.light_hotwheel(slot);
+        v.flag = FLAG_ENABLED;
+        v.speed = byte(speed, 15).max(1);
+        img.set_light_hotwheel(slot, v);
+        ui.set_profile_dirty(true);
+        ui.set_light_speed(i32::from(v.speed));
+    });
+    let weak = ui.as_weak();
+    ui.on_light_speed_commit(move || {
+        if let Some(ui) = weak.upgrade() {
+            ui.invoke_apply_section("light-hotwheel".into());
+        }
+    });
+    let (weak, s) = (ui.as_weak(), st.clone());
+    ui.on_toggle_led(move |i| {
+        let Some(ui) = weak.upgrade() else { return };
+        let mut st = s.borrow_mut();
+        if let Some(on) = st.leds.get_mut(i.max(0) as usize) {
+            *on = !*on;
+        }
+        show_lights(&ui, &st);
+    });
+    let (weak, s) = (ui.as_weak(), st.clone());
+    ui.on_select_leds(move |group| {
+        let Some(ui) = weak.upgrade() else { return };
+        let mut st = s.borrow_mut();
+        for (i, on) in st.leds.iter_mut().enumerate() {
+            *on = match group {
+                0 => i < 12,
+                1 => i >= 12,
+                _ => false,
+            };
+        }
+        show_lights(&ui, &st);
+    });
+
+    // The mode lives outside the profile image and has its own message.
+    let failed: Arc<Mutex<Option<String>>> = Arc::default();
+    let requested = Arc::new(Mutex::new(0));
+    let (weak, out, mode) = (ui.as_weak(), failed.clone(), requested.clone());
+    ui.on_set_light_mode(move |wanted| {
+        let Some(ui) = weak.upgrade() else { return };
+        if ui.get_loading() || ui.get_light_mode() == wanted {
+            return;
+        }
+        let light = match wanted {
+            2 => LightMode::Dynamic,
+            3 => LightMode::Hotwheel,
+            4 => LightMode::Custom,
+            _ => LightMode::Off,
+        };
+        *mode.lock().unwrap() = wanted;
+        ui.set_loading(true);
+        ui.set_writing(true);
+        let (weak, out) = (weak.clone(), out.clone());
+        std::thread::spawn(move || {
+            let result = o8_service::Manager::new().and_then(|mut m| m.write_theme(light));
+            *out.lock().unwrap() = result.err().map(|e| e.to_string());
+            let _ = weak.upgrade_in_event_loop(|ui| ui.invoke_light_mode_written());
+        });
+    });
+    let (weak, s) = (ui.as_weak(), st.clone());
+    ui.on_light_mode_written(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        ui.set_loading(false);
+        ui.set_writing(false);
+        match failed.lock().unwrap().take() {
+            Some(e) => status(
+                &ui,
+                format!("Não foi possível mudar o modo de luz: {e}"),
+                true,
+            ),
+            None => {
+                ui.set_light_mode(*requested.lock().unwrap());
+                status(&ui, "Gravado no controle.", false);
+            }
+        }
+        show_lights(&ui, &s.borrow());
+    });
 }
 
 /// Result of a write, handed from the worker thread to the UI thread.
@@ -177,6 +548,9 @@ fn write_job(job: Job, wanted: ConfigImage) -> Written {
             Kind::Buttons => m.write_buttons(slot, wanted.buttons(slot), &backup, confirm),
             Kind::Vibration => m.write_rumble(slot, wanted.rumble(slot), &backup, confirm),
             Kind::Name => m.write_name(slot, &wanted.name(slot), &backup, confirm),
+            kind @ (Kind::LightDynamic | Kind::LightHotwheel | Kind::LightSingle) => {
+                m.write_record_from(slot, kind.section(), &wanted, &backup, confirm)
+            }
             kind => {
                 let (section, pair) = if kind == Kind::Sticks {
                     (RangeSection::Sticks, wanted.sticks(slot))
@@ -263,6 +637,7 @@ fn show_link(ui: &AppWindow, st: &State) {
     ui.set_can_revert_triggers(differs(Kind::Triggers));
     ui.set_can_revert_buttons(differs(Kind::Buttons));
     ui.set_can_revert_vibration(differs(Kind::Vibration));
+    ui.set_can_revert_lights(LIGHT_KINDS.into_iter().any(differs));
 }
 
 type Outcome = Arc<Mutex<Option<Written>>>;
@@ -328,18 +703,25 @@ fn init_writing(ui: &AppWindow, st: &Shared) {
     ui.on_revert_section(move |name| {
         let Some(ui) = weak.upgrade() else { return };
         let mut st = s.borrow_mut();
-        let (slot, kind) = (st.slot, Kind::from_name(&name));
+        let slot = st.slot;
+        let kinds = if name == "lights" {
+            LIGHT_KINDS.to_vec()
+        } else {
+            vec![Kind::from_name(&name)]
+        };
         let st_ref = &mut *st;
         let (Some(base), Some(img)) = (&st_ref.baseline, st_ref.image.as_mut()) else {
             return;
         };
-        kind.copy(base, img, slot);
-        st.queue.retain(|j| (j.slot, j.kind) != (slot, kind));
-        st.queue.push_back(Job {
-            slot,
-            kind,
-            revert: true,
-        });
+        for kind in kinds {
+            kind.copy(base, img, slot);
+            st_ref.queue.retain(|j| (j.slot, j.kind) != (slot, kind));
+            st_ref.queue.push_back(Job {
+                slot,
+                kind,
+                revert: true,
+            });
+        }
         show_slot(&ui, &st);
         start_next(&ui, &mut st, &out);
     });
@@ -664,6 +1046,7 @@ fn show_slot(ui: &AppWindow, st: &State) {
     ui.set_form(form_for(img, st.slot));
     ui.set_buttons(ModelRc::new(VecModel::from(rows_for(img, st.slot))));
     ui.set_cards(ModelRc::new(VecModel::from(cards_for(img))));
+    show_lights(ui, st);
     show_link(ui, st);
 }
 
@@ -767,8 +1150,11 @@ pub fn sync(ui: &AppWindow, use_cache: bool) {
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let result = read_from_controller();
+        let theme = o8_service::Manager::new().and_then(|mut m| m.read_theme());
         let _ = weak.upgrade_in_event_loop(move |ui| {
             ui.set_loading(false);
+            // 0 means unknown: no controller to ask.
+            ui.set_light_mode(theme.map_or(0, i32::from));
             let had_profile = ui.get_profile_loaded();
             match result {
                 Ok(_) if ui.get_profile_dirty() => {
@@ -802,6 +1188,7 @@ pub fn sync(ui: &AppWindow, use_cache: bool) {
 pub fn init(ui: &AppWindow) {
     let st: Shared = Rc::default();
     init_writing(ui, &st);
+    init_lights(ui, &st);
     ui.set_choices(ModelRc::new(VecModel::from(
         CHOICES
             .iter()
@@ -1083,5 +1470,66 @@ mod tests {
         assert_eq!(motor_level(0.43), 0.4);
         assert_eq!(motor_level(1.7), 1.0);
         assert_eq!(motor_level(-1.0), 0.0);
+    }
+
+    #[test]
+    fn light_colors_and_hex() {
+        assert_eq!(from_color(to_color(0x00cc_6200)), 0x00cc_6200);
+        assert_eq!(parse_hex("#FF7a00"), Some(0x00ff_7a00));
+        assert_eq!(parse_hex("0047ff"), Some(0x0000_47ff));
+        assert_eq!(parse_hex("#fff"), None);
+        assert_eq!(parse_hex("#+12345"), None);
+    }
+
+    #[test]
+    fn color_goes_to_the_selected_leds_or_to_all() {
+        let mut img = blank();
+        let mut leds = [false; 24];
+        assert_eq!(
+            apply_color(&mut img, 0, 4, &leds, 0x10, false),
+            Some("light-single")
+        );
+        assert!(img.light_single(0).colors.iter().all(|&c| c == 0x10));
+        leds[13] = true;
+        apply_color(&mut img, 0, 4, &leds, 0x20, false);
+        let colors = img.light_single(0).colors;
+        assert_eq!((colors[13], colors[12]), (0x20, 0x10));
+        assert_eq!(apply_color(&mut img, 0, 5, &leds, 0x30, false), None);
+    }
+
+    #[test]
+    fn intensity_keeps_the_hue() {
+        assert_eq!(light_level(0x00ff_7a00), 100);
+        assert_eq!(with_level(0x00ff_7a00, 50), 0x0080_3d00);
+        assert_eq!(light_level(0x0080_3d00), 50);
+        assert_eq!(with_level(0x00ff_ffff, 5), 0x000d_0d0d);
+        assert_eq!(with_level(0, 80), 0);
+        for p in 1..=100 {
+            assert_eq!(light_level(with_level(0x0012_3456, p)), p);
+        }
+        let mut img = blank();
+        let mut leds = [false; 24];
+        apply_color(&mut img, 0, 4, &leds, 0x00ff_0000, false);
+        leds[1] = true;
+        apply_level(&mut img, 0, 4, &leds, false, 50);
+        let colors = img.light_single(0).colors;
+        assert_eq!((colors[0], colors[1]), (0x00ff_0000, 0x0080_0000));
+        // The slider also works on a colour that is off.
+        apply_level(&mut img, 0, 2, &leds, true, 50);
+        assert_eq!(img.light_dynamic(0).bg_color, 0x0080_8080);
+    }
+
+    #[test]
+    fn background_color_and_press_style() {
+        let mut img = blank();
+        let leds = [false; 24];
+        apply_color(&mut img, 0, 2, &leds, 0x11, false);
+        apply_color(&mut img, 0, 2, &leds, 0x22, true);
+        let v = img.light_dynamic(0);
+        assert_eq!((v.color, v.bg_color), (0x11, 0x22));
+        assert_eq!(press_colors(0x11, 0, false), (0, 0x11));
+        assert_eq!(press_colors(0, 0x11, true), (0x11, 0));
+        assert_eq!(press_colors(0x11, 0x22, true), (0x11, 0));
+        assert_eq!(press_colors(0, 0, true), (0x00ff_ffff, 0));
     }
 }

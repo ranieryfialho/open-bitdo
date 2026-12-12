@@ -3,6 +3,7 @@ import { Theme } from "theme.slint";
 import { Icon } from "icons.slint";
 import { PrimaryButton, GhostButton, TextField, Card, Pill, Spinner } from "widgets.slint";
 import { PadView, ButtonRow } from "pad.slint";
+import { LightsPage } from "lights.slint";
 import { SlotForm, SlotCard, RangesPage, VibrationPage, InfoPage, WelcomePage } from "profile.slint";
 
 export { SlotForm, SlotCard, ButtonRow }
@@ -162,6 +163,29 @@ export component AppWindow inherits Window {
     in property <bool> can-revert-triggers;
     in property <bool> can-revert-buttons;
     in property <bool> can-revert-vibration;
+    in property <bool> can-revert-lights;
+    // Lights: the mode is read from and written to the controller directly.
+    in property <int> light-mode;
+    in property <color> light-color;
+    in property <color> light-bg;
+    // 0 the response colour, 1 the colour at rest.
+    in-out property <int> light-target;
+    callback light-press-style(bool);
+    // Intensity, 0..100 %, of the colour being edited.
+    in-out property <int> light-level;
+    callback light-level-commit(int);
+    callback light-target-changed();
+    in property <int> light-speed;
+    in property <[color]> light-leds;
+    in property <[bool]> light-selected;
+    callback set-light-mode(int);
+    callback light-mode-written();
+    callback pick-light-color(color);
+    callback light-hex(string);
+    callback light-speed-edited(int);
+    callback light-speed-commit();
+    callback toggle-led(int);
+    callback select-leds(int);
     callback apply-section(string);
     callback revert-section(string);
     callback synced();
@@ -313,7 +337,7 @@ export component AppWindow inherits Window {
                 NavItem { label: @tr("Gatilhos"); icon: 4; active: page == 5; clicked => { root.page = 5; } }
                 NavItem { label: @tr("Vibração"); icon: 5; active: page == 6; clicked => { root.page = 6; } }
                 NavItem { label: @tr("Macros"); icon: 2; active: page == 3; trailing: @tr("em breve"); clicked => { root.page = 3; } }
-                NavItem { label: @tr("Iluminação"); icon: 6; active: page == 7; trailing: @tr("em breve"); clicked => { root.page = 7; } }
+                NavItem { label: @tr("Iluminação"); icon: 6; active: page == 7; clicked => { root.page = 7; } }
                 NavItem { label: @tr("Movimento"); icon: 7; active: page == 8; trailing: @tr("em breve"); clicked => { root.page = 8; } }
 
                 Rectangle { vertical-stretch: 1; }
@@ -508,7 +532,28 @@ export component AppWindow inherits Window {
                 commit => { root.apply-section("vibration"); }
                 test => { root.vibration-test(); }
             }
-            if (page == 2 || page == 4 || page == 5 || page == 6) && profile-loaded: HorizontalLayout {
+            if page == 7 && profile-loaded: LightsPage {
+                vertical-stretch: 1;
+                mode: root.light-mode;
+                ink: root.light-color;
+                bg: root.light-bg;
+                target <=> root.light-target;
+                press-style(lit) => { root.light-press-style(lit); }
+                level <=> root.light-level;
+                level-commit(v) => { root.light-level-commit(v); }
+                target-changed => { root.light-target-changed(); }
+                speed: root.light-speed;
+                leds: root.light-leds;
+                selected: root.light-selected;
+                set-mode(m) => { root.set-light-mode(m); }
+                pick(c) => { root.pick-light-color(c); }
+                hex(t) => { root.light-hex(t); }
+                speed-edited(v) => { root.light-speed-edited(v); }
+                speed-commit => { root.light-speed-commit(); }
+                toggle-led(i) => { root.toggle-led(i); }
+                select-group(g) => { root.select-leds(g); }
+            }
+            if (page == 2 || page == 4 || page == 5 || page == 6 || page == 7) && profile-loaded: HorizontalLayout {
                 spacing: 12px;
                 Text {
                     horizontal-stretch: 1;
@@ -519,14 +564,13 @@ export component AppWindow inherits Window {
                     wrap: word-wrap;
                     vertical-alignment: center;
                 }
-                if page == 2 ? can-revert-buttons : page == 4 ? can-revert-sticks : page == 5 ? can-revert-triggers : can-revert-vibration: GhostButton {
+                if page == 2 ? can-revert-buttons : page == 4 ? can-revert-sticks : page == 5 ? can-revert-triggers : page == 6 ? can-revert-vibration : can-revert-lights: GhostButton {
                     text: @tr("Voltar ao que era ao abrir");
                     width: 220px;
-                    clicked => { root.revert-section(page == 2 ? "buttons" : page == 4 ? "sticks" : page == 5 ? "triggers" : "vibration"); }
+                    clicked => { root.revert-section(page == 2 ? "buttons" : page == 4 ? "sticks" : page == 5 ? "triggers" : page == 6 ? "vibration" : "lights"); }
                 }
             }
 
-            if page == 7 && profile-loaded: InfoPage { vertical-stretch: 1; title: @tr("Iluminação RGB"); icon: 6; info: form.light-info; }
             if page == 8 && profile-loaded: InfoPage { vertical-stretch: 1; title: @tr("Movimento (giroscópio)"); icon: 7; info: form.gyro-info; }
         }
     }

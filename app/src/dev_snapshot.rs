@@ -110,7 +110,15 @@ fn drive(weak: slint::Weak<AppWindow>, script: String, out: std::path::PathBuf) 
                             button,
                         },
                     );
-                    send(&weak, WindowEvent::PointerMoved { position: to });
+                    // In steps, as a hand moves: a jump would hide drag bugs.
+                    for step in 1..=8 {
+                        let t = step as f32 / 8.0;
+                        let position = LogicalPosition::new(
+                            from.x + (to.x - from.x) * t,
+                            from.y + (to.y - from.y) * t,
+                        );
+                        send(&weak, WindowEvent::PointerMoved { position });
+                    }
                     send(
                         &weak,
                         WindowEvent::PointerReleased {

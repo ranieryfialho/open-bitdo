@@ -64,6 +64,10 @@ pub mod cmd {
     pub const SAVE: u16 = 6;
     /// Input reports off (argument 0) or back on (argument 1). Not acknowledged.
     pub const REPORTS: u16 = 7;
+    /// Set the light mode ("theme"); the argument is the mode.
+    pub const THEME_WRITE: u16 = 0x40;
+    /// Read the light mode; the reply's first data byte is the mode.
+    pub const THEME_READ: u16 = 0x41;
     /// "Is a controller there?" Reply data byte 0 is 1 when it is.
     pub const CONNECTED: u16 = 0x120;
 }
@@ -420,6 +424,35 @@ impl<'t> Session<'t> {
         self.save()
     }
 
+    /// Which light mode is active (`_readUltimate2theme`). It is not part of
+    /// the configuration image.
+    pub fn read_theme(&mut self) -> Result<u8> {
+        let request = encode(self.framing, cmd::THEME_READ, 0, &[], 0, 0);
+        for _ in 0..5 {
+            self.send(&request)?;
+            if let Some((_, data)) = self.await_reply(cmd::THEME_READ)?
+                && let Some(&mode) = data.first()
+            {
+                return Ok(mode);
+            }
+        }
+        Err(Error::Timeout)
+    }
+
+    /// Selects the light mode (`_writeUltimate2theme`), with input reports off
+    /// around it as the official app does.
+    pub fn write_theme(&mut self, mode: u8) -> Result<()> {
+        self.set_input_reports(false)?;
+        let request = encode(self.framing, cmd::THEME_WRITE, u16::from(mode), &[], 0, 0);
+        let sent = self
+            .send(&request)
+            .and_then(|()| self.await_reply(cmd::THEME_WRITE));
+        let back = self.set_input_reports(true);
+        let reply = sent?;
+        back?;
+        reply.map(|_| ()).ok_or(Error::Timeout)
+    }
+
     /// Commits the image (`cmd::SAVE` with [`SAVE_ARG`]) and waits for the
     /// acknowledgement.
     pub fn save(&mut self) -> Result<()> {
@@ -522,6 +555,7 @@ mod tests {
         reports_on: Option<bool>,
         /// Number of upcoming WRITE commands whose first byte is stored flipped.
         corrupt: usize,
+        theme: u8,
     }
 
     impl FakePad {
@@ -538,6 +572,7 @@ mod tests {
                 saved: false,
                 reports_on: None,
                 corrupt: 0,
+                theme: 2,
             }
         }
 
@@ -591,6 +626,14 @@ mod tests {
                 }
                 cmd::REPORTS => self.reports_on = Some(h.argument == 1),
                 cmd::CONNECTED => self.reply(cmd::CONNECTED, &[1], 1),
+                cmd::THEME_READ => {
+                    let theme = self.theme;
+                    self.reply(cmd::THEME_READ, &[theme], 1);
+                }
+                cmd::THEME_WRITE => {
+                    self.theme = h.argument as u8;
+                    self.reply(cmd::THEME_WRITE, &[], 0);
+                }
                 other => panic!("unexpected command {other:#x}"),
             }
             Ok(report.len())
@@ -843,5 +886,17 @@ mod tests {
                 outside_changes: vec![0x0c]
             }
         );
+    }
+
+    #[test]
+    fn theme_is_read_and_written_outside_the_image() {
+        let mut pad = FakePad::new();
+        let before = pad.image;
+        let mut session = Session::with_timing(&mut pad, Framing::Direct, fast());
+        assert_eq!(session.read_theme().unwrap(), 2);
+        session.write_theme(4).unwrap();
+        assert_eq!(session.read_theme().unwrap(), 4);
+        assert_eq!(pad.image, before);
+        assert_eq!(pad.reports_on, Some(true));
     }
 }

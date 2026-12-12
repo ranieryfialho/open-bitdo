@@ -41,6 +41,16 @@ impl RangeSection {
     }
 }
 
+/// Light modes of the Ultimate 2, as the official app numbers them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LightMode {
+    Dynamic = 2,
+    Hotwheel = 3,
+    /// 24 colours, 12 per stick ring.
+    Custom = 4,
+    Off = 5,
+}
+
 /// What to do to the ranges of a slot.
 pub enum RangeChange {
     /// Set the given ranges (the other side stays as it is) and mark the section as customised.
@@ -315,6 +325,50 @@ impl Manager {
             true,
             backup,
             |_, edited| edited.set_name(slot, name),
+            confirm,
+        )
+    }
+
+    /// Which light mode the controller is in (see [`LightMode`]). Read-only.
+    pub fn read_theme(&mut self) -> Result<u8> {
+        self.with_session(|s| s.read_theme())
+    }
+
+    /// Changes the light mode, reading it back to check.
+    pub fn write_theme(&mut self, mode: LightMode) -> Result<()> {
+        self.with_session(|s| {
+            s.write_theme(mode as u8)?;
+            let now = s.read_theme()?;
+            if now == mode as u8 {
+                Ok(())
+            } else {
+                Err(Error::Protocol(format!(
+                    "light mode is {now} after writing {}",
+                    mode as u8
+                )))
+            }
+        })
+    }
+
+    /// Copies one section record of `slot` from `source` to the controller
+    /// (only that record), with backup, read-back and undo.
+    pub fn write_record_from(
+        &mut self,
+        slot: usize,
+        section: u2_image::Section,
+        source: &ConfigImage,
+        backup: &Path,
+        confirm: impl FnOnce(&ConfigImage, &ConfigImage) -> bool,
+    ) -> Result<Option<WriteReport>> {
+        self.write_record(
+            slot,
+            section,
+            true,
+            backup,
+            |_, edited| {
+                let range = section.range(slot);
+                edited.as_bytes_mut()[range.clone()].copy_from_slice(&source.as_bytes()[range]);
+            },
             confirm,
         )
     }
